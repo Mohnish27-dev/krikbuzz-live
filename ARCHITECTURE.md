@@ -1,6 +1,6 @@
 # Krikbuzz Live · proposed architecture
 
-Only the health route, scoring helper and starter UI exist at checkpoint 1. Update this plan to reflect actual deployment before submission.
+Checkpoint 2 is implemented locally: PostgreSQL schema (`matches`, `balls`, `commentary_jobs`), `demo` seed, transactional simulator, REST match/ball endpoints, static asset serving, and race-free `/ws` replay. Auth, predictions, leaderboard, chat, AI worker, React live UI, and HTTPS/WSS deployment are still ahead. Update this plan to reflect actual deployment before submission.
 
 ```mermaid
 flowchart TD

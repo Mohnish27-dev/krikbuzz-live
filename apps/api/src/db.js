@@ -1,0 +1,128 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+
+const { Pool } = pg;
+
+const SQL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../sql');
+
+export function createPool(connectionString) {
+  if (!connectionString) {
+    throw new Error('DATABASE_URL is required to create a PostgreSQL pool');
+  }
+  return new Pool({ connectionString });
+}
+
+export async function runMigrations(pool) {
+  const files = (await fs.readdir(SQL_DIR))
+    .filter((name) => name.endsWith('.sql'))
+    .sort();
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        filename TEXT PRIMARY KEY,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    for (const filename of files) {
+      const existing = await client.query(
+        'SELECT 1 FROM schema_migrations WHERE filename = $1',
+        [filename],
+      );
+      if (existing.rowCount > 0) continue;
+      const sql = await fs.readFile(path.join(SQL_DIR, filename), 'utf8');
+      await client.query(sql);
+      await client.query(
+        'INSERT INTO schema_migrations (filename) VALUES ($1)',
+        [filename],
+      );
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export const DEMO_MATCH = {
+  id: 'demo',
+  title: 'Mumbai Indians vs Royal Challengers Bengaluru (Demo)',
+  teamBatting: 'Mumbai Indians',
+  teamBowling: 'Royal Challengers Bengaluru',
+  oversPerInnings: 2,
+  maxWickets: 10,
+};
+
+export async function seedDemoMatch(pool, match = DEMO_MATCH) {
+  await pool.query(
+    `INSERT INTO matches (
+      id, title, team_batting, team_bowling, overs_per_innings, max_wickets
+    ) VALUES ($1, $2, $3, $4, $5, $6)
+    ON CONFLICT (id) DO NOTHING`,
+    [
+      match.id,
+      match.title,
+      match.teamBatting,
+      match.teamBowling,
+      match.oversPerInnings,
+      match.maxWickets,
+    ],
+  );
+}
+
+export function formatOvers(legalBalls) {
+  return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
+}
+
+export function mapMatchRow(row) {
+  if (!row) return null;
+  const runRate = row.legal_balls === 0 ? null : (row.runs * 6) / row.legal_balls;
+  return {
+    id: row.id,
+    title: row.title,
+    teamBatting: row.team_batting,
+    teamBowling: row.team_bowling,
+    oversPerInnings: row.overs_per_innings,
+    maxWickets: row.max_wickets,
+    currentGame: row.current_game,
+    lastSeq: row.last_seq,
+    currentInnings: row.current_innings,
+    runs: row.runs,
+    wickets: row.wickets,
+    legalBalls: row.legal_balls,
+    overs: formatOvers(row.legal_balls),
+    runRate,
+    target: row.target,
+    batterIndex: row.batter_index,
+    bowlerIndex: row.bowler_index,
+    updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : row.updated_at,
+  };
+}
+
+export function mapBallRow(row) {
+  if (!row) return null;
+  return {
+    matchId: row.match_id,
+    seq: row.seq,
+    gameNumber: row.game_number,
+    innings: row.innings,
+    overNumber: row.over_number,
+    batterId: row.batter_id,
+    batterName: row.batter_name,
+    bowlerId: row.bowler_id,
+    bowlerName: row.bowler_name,
+    kind: row.kind,
+    totalRuns: row.total_runs,
+    batterRuns: row.batter_runs,
+    wicket: row.wicket,
+    dismissalKind: row.dismissal_kind,
+    dismissedBatterId: row.dismissed_batter_id,
+    recordedAt: row.recorded_at instanceof Date ? row.recorded_at.toISOString() : row.recorded_at,
+  };
+}

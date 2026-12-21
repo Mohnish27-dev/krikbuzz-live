@@ -1,8 +1,8 @@
-# Krikbuzz Live · learning checkpoint 1
+# Krikbuzz Live · learning checkpoint 2
 
-Local study build. The API has one route. The scoring function runs in tests only. The web page still shows the starter heading. There is no database connection, login, simulator, live feed, prediction, chat, AI or deployment yet. No test accounts exist.
+Local study build. The API serves health, matches, ordered ball history, race-free WebSocket replay (`/ws`), and built static web assets when `apps/web/dist` exists. PostgreSQL stores matches, balls, and pending commentary jobs, and a single simulator persists deliveries every 2.5 seconds (`Mumbai Indians` vs `Royal Challengers Bengaluru`). The web page still shows the starter heading. There is no login, prediction, chat, AI commentary worker, or deployment yet. No test accounts exist.
 
-Use Node 22 LTS (`>=22.13.0`) or Node 24 LTS (see `.nvmrc` and the `engines` field in `package.json`). In the repository root run `npm ci`, `npm test`, then `npm run build`. Run `npm run dev:api` and visit http://localhost:3000/api/health. In another terminal run `npm run dev:web` and open the printed URL. The API reads PORT from the shell, defaulting to 3000. No .env file is required yet. DATABASE_URL in .env.example is reserved for the next step.
+Use Node 22 LTS (`>=22.13.0`) or Node 24 LTS (see `.nvmrc` and the `engines` field in `package.json`). In the repository root run `npm ci`, `npm test`, then `npm run build`. Copy `.env.example` to `.env`, set `DATABASE_URL`, run `node --env-file=.env apps/api/src/migrate.js`, and start the single server with `node --env-file=.env apps/api/src/index.js` (visit http://localhost:3000/api/health or connect to `ws://localhost:3000/ws?matchId=demo&since=0`). Run the live PostgreSQL test with `node --env-file=.env --test apps/api/test/*.test.js`. The API reads `PORT`, `DATABASE_URL`, and optional `SIMULATOR_INTERVAL_MS` (default `2500`).
 
 ## Read the code in this order
 
@@ -33,4 +33,22 @@ ChatGPT assisted with starter configuration, the health route, scoring helper, t
   - `npm test` — 7/7 tests passed.
   - `npm run build` — Vite `v7.3.8` production build succeeded (`dist/` generated in `apps/web`).
 - **AI usage:** Antigravity assisted with the codebase review, Node.js version alignment, pre-commit test addition, README updates, and local verification runs.
-- **Current status:** Local checkpoint 1 only (`GET /api/health`, `scoreInnings` helper, 7 passing unit/integration tests, and starter React/Vite build). No database, authentication, test logins, live feed, simulator, AI worker, or deployment are configured yet.
+### Checkpoint 2 (2026-12-21)
+
+- **Added:**
+  - PostgreSQL schema & migration runner: `apps/api/sql/001_init.sql`, `apps/api/src/db.js`, `apps/api/src/migrate.js`, and `db:migrate` script in `apps/api/package.json`. Seeds `demo` (`Mumbai Indians` vs `Royal Challengers Bengaluru`).
+  - Transactional store (`apps/api/src/store.js`): `FOR UPDATE` row lock, monotonic `last_seq`, ball insert, snapshot update, and `commentary_jobs` enqueue in one transaction; `REPEATABLE READ` snapshot+replay query.
+  - Deterministic simulator (`apps/api/src/simulator.js`): 2.5s chained timer measuring actual gaps, `batter_runs` vs `total_runs` separation, dismissal metadata, game looping with increasing `seq`, restart from storage, and post-commit-only publishing.
+  - Race-free WebSocket hub (`apps/api/src/ws.js`): buffering → snapshot → replay → flush → live transition on `/ws`.
+  - Updated `apps/api/src/app.js` and `apps/api/src/index.js` to serve REST (`/api/health`, `/api/matches`, `/api/matches/:id`, `/api/matches/:id/balls?since=N`), static `apps/web/dist`, and `/ws` from one HTTP server.
+  - Added `apps/api/test/milestone2.test.js` covering roster/extras/wickets, two game loops, restart persistence, publish-after-commit, REST contracts, WebSocket replay race (`43, 44, 45, 46`), and optional live PostgreSQL integration test.
+- **Fixes during live PostgreSQL 18 testing:**
+  - Fixed default `pickOutcome` invocation in `apps/api/src/simulator.js` (`() => pickWeightedOutcome()`) and added a regression test.
+  - Moved `startSimulator(...)` inside the `server.listen` callback in `apps/api/src/index.js` so port conflicts cannot spawn a second simulator.
+  - Updated `DEMO_MATCH.teamBowling` in `apps/api/src/db.js` to `'Royal Challengers Bengaluru'` to match `TEAM_ROSTERS`.
+- **Checks run (Node `v22.16.0`, npm `11.19.1`):**
+  - `npm test` — 13 passed, 0 failed, 1 skipped (live DB test skipped without `DATABASE_URL`).
+  - `npm run build` — Vite `v7.3.8` production build succeeded.
+  - Live PostgreSQL 18 verified locally (migrations, `demo` seed, REST endpoints, WebSocket replay, real rosters, and `seq` resuming after server restart).
+- **AI usage:** Antigravity assisted with Milestone 2 implementation, live debugging fixes, tests, and documentation updates.
+- **Current status:** Local checkpoint 2 complete (PostgreSQL persistence, simulator, REST API, and race-free WebSocket replay). No React live UI, authentication, test logins, predictions, leaderboard, chat, AI commentary worker, `/ask`, admin `/simulate`, or deployment yet.

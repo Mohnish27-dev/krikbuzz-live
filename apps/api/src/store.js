@@ -1,0 +1,171 @@
+import { mapBallRow, mapMatchRow } from './db.js';
+
+export function createPgStore(pool) {
+  return {
+    async listMatches() {
+      const result = await pool.query('SELECT * FROM matches ORDER BY id ASC');
+      return result.rows.map(mapMatchRow);
+    },
+
+    async getMatch(matchId) {
+      const result = await pool.query('SELECT * FROM matches WHERE id = $1', [matchId]);
+      return mapMatchRow(result.rows[0]);
+    },
+
+    async getBallsSince(matchId, since = 0) {
+      const matchResult = await pool.query(
+        'SELECT last_seq FROM matches WHERE id = $1',
+        [matchId],
+      );
+      if (matchResult.rowCount === 0) return null;
+
+      const ballsResult = await pool.query(
+        `SELECT * FROM balls
+         WHERE match_id = $1 AND seq > $2
+         ORDER BY seq ASC`,
+        [matchId, since],
+      );
+      return {
+        highestSeq: matchResult.rows[0].last_seq,
+        balls: ballsResult.rows.map(mapBallRow),
+      };
+    },
+
+    // Reads the committed snapshot and all deliveries in (since, H] consistently
+    // so WebSocket replay never drops or duplicates boundary events.
+    async getSnapshotAndBallsSince(matchId, since = 0) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+        const matchResult = await client.query(
+          'SELECT * FROM matches WHERE id = $1',
+          [matchId],
+        );
+        if (matchResult.rowCount === 0) {
+          await client.query('COMMIT');
+          return null;
+        }
+        const match = mapMatchRow(matchResult.rows[0]);
+        const ballsResult = await client.query(
+          `SELECT * FROM balls
+           WHERE match_id = $1 AND seq > $2 AND seq <= $3
+           ORDER BY seq ASC`,
+          [matchId, since, match.lastSeq],
+        );
+        await client.query('COMMIT');
+        return {
+          match,
+          highestSeq: match.lastSeq,
+          balls: ballsResult.rows.map(mapBallRow),
+        };
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    // Locks the match row, increments last_seq, inserts the delivery,
+    // updates the match snapshot, and enqueues a commentary job in ONE transaction.
+    async commitNextBall(matchId, buildNext) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const locked = await client.query(
+          'SELECT * FROM matches WHERE id = $1 FOR UPDATE',
+          [matchId],
+        );
+        if (locked.rowCount === 0) {
+          throw new Error(`Match not found: ${matchId}`);
+        }
+
+        const currentMatch = mapMatchRow(locked.rows[0]);
+        const { ball, nextMatch } = buildNext(currentMatch);
+        const nextSeq = currentMatch.lastSeq + 1;
+
+        const ballInsert = await client.query(
+          `INSERT INTO balls (
+            match_id, seq, game_number, innings, over_number,
+            batter_id, batter_name, bowler_id, bowler_name,
+            kind, total_runs, batter_runs, wicket,
+            dismissal_kind, dismissed_batter_id
+          ) VALUES (
+            $1, $2, $3, $4, $5,
+            $6, $7, $8, $9,
+            $10, $11, $12, $13,
+            $14, $15
+          ) RETURNING *`,
+          [
+            matchId,
+            nextSeq,
+            ball.gameNumber,
+            ball.innings,
+            ball.overNumber,
+            ball.batterId,
+            ball.batterName,
+            ball.bowlerId,
+            ball.bowlerName,
+            ball.kind,
+            ball.totalRuns,
+            ball.batterRuns,
+            ball.wicket,
+            ball.dismissalKind ?? null,
+            ball.dismissedBatterId ?? null,
+          ],
+        );
+
+        const matchUpdate = await client.query(
+          `UPDATE matches SET
+            team_batting = $2,
+            team_bowling = $3,
+            current_game = $4,
+            last_seq = $5,
+            current_innings = $6,
+            runs = $7,
+            wickets = $8,
+            legal_balls = $9,
+            target = $10,
+            batter_index = $11,
+            bowler_index = $12,
+            updated_at = NOW()
+          WHERE id = $1
+          RETURNING *`,
+          [
+            matchId,
+            nextMatch.teamBatting,
+            nextMatch.teamBowling,
+            nextMatch.currentGame,
+            nextSeq,
+            nextMatch.currentInnings,
+            nextMatch.runs,
+            nextMatch.wickets,
+            nextMatch.legalBalls,
+            nextMatch.target ?? null,
+            nextMatch.batterIndex,
+            nextMatch.bowlerIndex,
+          ],
+        );
+
+        const jobInsert = await client.query(
+          `INSERT INTO commentary_jobs (match_id, seq, status)
+           VALUES ($1, $2, 'pending')
+           RETURNING id, match_id, seq, status, attempts, created_at`,
+          [matchId, nextSeq],
+        );
+
+        await client.query('COMMIT');
+        return {
+          ball: mapBallRow(ballInsert.rows[0]),
+          match: mapMatchRow(matchUpdate.rows[0]),
+          commentaryJob: jobInsert.rows[0],
+        };
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+  };
+}
