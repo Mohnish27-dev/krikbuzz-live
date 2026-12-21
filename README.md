@@ -1,8 +1,30 @@
-# Krikbuzz Live · learning checkpoint 2
+# Krikbuzz Live · Day 1 deployed
 
-Local study build. The API serves health, matches, ordered ball history, race-free WebSocket replay (`/ws`), and built static web assets when `apps/web/dist` exists. PostgreSQL stores matches, balls, and pending commentary jobs, and a single simulator persists deliveries every 2.5 seconds (`Mumbai Indians` vs `Royal Challengers Bengaluru`). The web page still shows the starter heading. There is no login, prediction, chat, AI commentary worker, or deployment yet. No test accounts exist.
+Live HTTPS/WSS deployment on Azure for Students: **`https://krikbuzz-live-27.indiasouthcentral.cloudapp.azure.com`**
 
-Use Node 22 LTS (`>=22.13.0`) or Node 24 LTS (see `.nvmrc` and the `engines` field in `package.json`). In the repository root run `npm ci`, `npm test`, then `npm run build`. Copy `.env.example` to `.env`, set `DATABASE_URL`, run `node --env-file=.env apps/api/src/migrate.js`, and start the single server with `node --env-file=.env apps/api/src/index.js` (visit http://localhost:3000/api/health or connect to `ws://localhost:3000/ws?matchId=demo&since=0`). Run the live PostgreSQL test with `node --env-file=.env --test apps/api/test/*.test.js`. The API reads `PORT`, `DATABASE_URL`, and optional `SIMULATOR_INTERVAL_MS` (default `2500`).
+The API serves health, auth (`signup`/`login`), admin-guarded `/api/matches/:id/simulate`, matches, ordered ball history, race-free WebSocket replay (`/ws`), and built static web assets when `apps/web/dist` exists. PostgreSQL stores `users`, `matches`, `balls`, and pending `commentary_jobs`, and a single simulator persists deliveries every 2.5 seconds (`Mumbai Indians` vs `Royal Challengers Bengaluru`). The web page still shows the starter heading. There is no React live UI, prediction, chat, AI commentary worker, or `/ask` yet.
+
+Use Node 22 LTS (`>=22.13.0`) or Node 24 LTS (see `.nvmrc` and the `engines` field in `package.json`). In the repository root run `npm ci`, `npm test`, then `npm run build`. Copy `.env.example` to `.env`, set `DATABASE_URL` and `JWT_SECRET` (plus optional `CORS_ORIGIN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME`), run `node --env-file=.env apps/api/src/migrate.js`, and start the single server with `node --env-file=.env apps/api/src/index.js` (visit http://localhost:3000/api/health or connect to `ws://localhost:3000/ws?matchId=demo&since=0`). Run all tests including live PostgreSQL tests with `node --env-file=.env --test apps/api/test/*.test.js`. Code quality checks: `npm run lint` and `npm run format:check`.
+
+## Live deployment (Azure for Students)
+
+- **URL:** `https://krikbuzz-live-27.indiasouthcentral.cloudapp.azure.com`
+- **Health check:** `GET /api/health` → `200 {"status":"ok"}`
+- **Matches API:** `GET /api/matches`
+- **WebSocket replay:** `wss://krikbuzz-live-27.indiasouthcentral.cloudapp.azure.com/ws?matchId=demo&since=0`
+- **VM:** `krikbuzz-live-vm` (`krikbuzz-live-rg`), region `indiasouthcentral`, `Standard_B2ts_v2` (2 vCPUs, 1 GiB RAM x64 + 2 GB swap), Ubuntu 24.04.5 LTS, static IPv4 (`172.198.136.49`), auto-shutdown disabled.
+- **Stack on VM:** Node.js `v22.24.0`, npm `10.9.9`, PostgreSQL `16.16` (bound to `127.0.0.1:5432`), `systemd` (`krikbuzz.service` with `Restart=always`), Caddy `v2.11.9` (automatic Let's Encrypt HTTPS + WSS reverse proxy to `127.0.0.1:3000`).
+- **Firewall:** Only TCP ports `22`, `80`, and `443` are open publicly; `3000` and `5432` remain internal.
+- **Secrets:** Production `DATABASE_URL` and `JWT_SECRET` generated directly on the VM in `~/krikbuzz-live/.env` (`chmod 600`), never committed.
+- **Cost & limits:** `0.0112 USD/hr` (~`$8.18/mo`; eligible for Azure for Students 750 hrs/mo allowance) backed by `$100` student credit (no credit card required).
+
+### Redeploy on VM
+
+```bash
+cd ~/krikbuzz-live && git pull && npm ci && npm run build && node --env-file=.env apps/api/src/migrate.js && sudo systemctl restart krikbuzz
+```
+
+View live logs: `sudo journalctl -u krikbuzz -f`
 
 ## Read the code in this order
 
@@ -52,7 +74,6 @@ ChatGPT assisted with starter configuration, the health route, scoring helper, t
   - `npm run build` — Vite `v7.3.8` production build succeeded.
   - Live PostgreSQL 18 verified locally (migrations, `demo` seed, REST endpoints, WebSocket replay, real rosters, and `seq` resuming after server restart).
 - **AI usage:** Antigravity assisted with Milestone 2 implementation, live debugging fixes, tests, and documentation updates.
-- **Current status:** Local checkpoint 2 + Day 1 completion (auth, `users` table, Phase 1.2 middleware/validation, ESLint/Prettier). No React live UI, predictions, leaderboard, chat, AI commentary worker, `/ask`, simulator trigger wiring on `POST /api/matches/:id/simulate`, or deployment yet.
 
 ### Day 1 auth & Phase 1.2 completion (2026-12-21)
 
@@ -66,4 +87,13 @@ ChatGPT assisted with starter configuration, the health route, scoring helper, t
   - ESLint 10 flat config (`eslint.config.js`), Prettier config (`.prettierrc.json`, `.prettierignore`), and `lint` / `format` / `format:check` scripts in root `package.json`.
   - Tests: `apps/api/test/day1.test.js` covering env validation, password hashing, JWT checks, signup/login flows, role guards, middleware, and optional live PostgreSQL `users` test.
 - **Note:** Kept raw `pg` + SQL migrations (Drizzle ORM skipped per decision). Add `JWT_SECRET` (at least 16 chars; 32+ recommended) to your local `.env` before calling auth endpoints.
+- **Checks run:** `npm run lint`, `npm run format:check`, `npm run build`, and `node --env-file=.env --test apps/api/test/*.test.js` — **21/21 passed** (`0` failed, `0` skipped) against live local PostgreSQL.
 - **AI usage:** Antigravity assisted with Day 1 gap analysis, auth & Phase 1.2 implementation, ESLint/Prettier setup, tests, and documentation updates.
+
+### Phase 1.5 initial deployment (2026-12-21)
+
+- **Hosting decision:** Switched from Oracle Cloud Always Free (card verification required) to **Azure for Students** (`$100` credit, no credit card required). Deployed `Standard_B2ts_v2` in `indiasouthcentral` (allowed by the student subscription's region policy).
+- **Configured:** 2 GB swap file, Node.js `v22.24.0`, PostgreSQL `16.16` (localhost only), production `.env` (`chmod 600`), database migrations + `demo` seed, `systemd` unit (`krikbuzz.service`), and Caddy `v2.11.9` automatic HTTPS/WSS proxy on `krikbuzz-live-27.indiasouthcentral.cloudapp.azure.com`.
+- **Verified:** Repo made public on GitHub; public `GET /api/health` returned `{"status":"ok"}` over HTTPS; simulator running continuously (`commit=5ms`, `gap=2508ms` observed).
+- **Current status:** Day 1 complete and live (Phases 1.1, 1.2, 1.4, 1.5, plus core real-time simulator and `/ws` replay). Remaining ahead: React live UI, simulator trigger wiring on `POST /api/matches/:id/simulate`, predictions, leaderboard, chat, AI commentary worker, `/ask`, and remaining feature tables.
+- **AI usage:** Antigravity assisted with hosting comparison, Azure VM & region policy troubleshooting, deployment commands, and documentation updates.

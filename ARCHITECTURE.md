@@ -1,21 +1,30 @@
-# Krikbuzz Live · proposed architecture
+# Krikbuzz Live · architecture
 
-Checkpoint 2 + Day 1 auth/hardening are implemented locally: PostgreSQL schema (`matches`, `balls`, `commentary_jobs`, `users`), `demo` seed, optional env-driven admin seed, transactional simulator, REST match/ball/auth endpoints, admin-guarded `/api/matches/:id/simulate`, Phase 1.2 middleware (CORS, request logger, JSON parser, env/body validation, centralized error handler), ESLint/Prettier setup, static asset serving, and race-free `/ws` replay. Predictions, leaderboard, chat, AI worker, React live UI, and HTTPS/WSS deployment are still ahead. Update this plan to reflect actual deployment before submission.
+Day 1 + Checkpoint 2 are implemented and deployed live on **Azure for Students** over HTTPS/WSS at `https://krikbuzz-live-27.indiasouthcentral.cloudapp.azure.com`. Implemented components: PostgreSQL schema (`matches`, `balls`, `commentary_jobs`, `users`), `demo` seed, optional env-driven admin seed, transactional simulator, REST match/ball/auth endpoints, admin-guarded `/api/matches/:id/simulate`, Phase 1.2 middleware (CORS, request logger, JSON parser, env/body validation, centralized error handler), ESLint/Prettier setup, static asset serving, Caddy TLS proxy, and race-free `/ws` replay. Predictions, leaderboard, chat, AI worker, `/ask`, and the React live UI are still ahead.
 
 ```mermaid
 flowchart TD
-  UI[React browser] -->|HTTPS| API[Express API]
-  API --> DB[(PostgreSQL)]
+  UI[React browser] -->|HTTPS / WSS| Proxy[Caddy TLS proxy]
+  Proxy -->|HTTP / WS :3000| API[Express API + WS hub]
+  API --> DB[(PostgreSQL 16)]
   SIM[Single demo simulator] -->|Commit delivery and job| DB
-  SIM -->|After commit| WS[WebSocket hub]
-  DB -->|Replay| WS
-  WS -->|Ordered events| UI
-  DB -->|Pending commentary| Worker[AI worker]
+  SIM -->|After commit| API
+  DB -->|Replay| API
+  DB -->|Pending commentary| Worker[AI worker - planned]
   Worker -->|Validated result| DB
-  Worker -->|Commentary by seq| WS
+  Worker -->|Commentary by seq| API
 ```
 
-## Next milestone
+## Actual deployment (Phase 1.5 — 2026-12-21)
+
+- **Platform:** Microsoft Azure for Students (`$100` credit, no credit card required; switched from Oracle Cloud Always Free due to card verification).
+- **Compute:** `krikbuzz-live-vm` in `krikbuzz-live-rg`, region `indiasouthcentral` (from the subscription's allowed region policy: `eastasia`, `indonesiacentral`, `indiasouthcentral`, `koreacentral`, `japaneast`), shape `Standard_B2ts_v2` (2 vCPUs, 1 GiB RAM x64, 2 GB swap file), Ubuntu 24.04.5 LTS, static IPv4 `172.198.136.49`, auto-shutdown disabled so the simulator runs 24/7.
+- **Database:** Self-hosted PostgreSQL `16.16` bound strictly to `127.0.0.1:5432` (not exposed publicly). Kept raw `pg` + sequential SQL migrations (Drizzle ORM skipped by decision).
+- **Process & TLS:** Single Node.js `v22.24.0` service managed by `systemd` (`krikbuzz.service`, `Restart=always`) behind Caddy `v2.11.9` terminating automatic Let's Encrypt HTTPS and WSS on the same domain (`krikbuzz-live-27.indiasouthcentral.cloudapp.azure.com`). Only ports `22`, `80`, and `443` are open inbound.
+- **Cost & limits check (through January 31):** `Standard_B2ts_v2` is priced at `0.0112 USD/hr` (~`$8.18/mo`, eligible for the 750 hrs/mo Azure for Students allowance). Even without the free-hours offset, running 24/7 through January 31 stays far under the `$100` student credit. Avoided Neon free Postgres because a continuous 2.5s simulator prevents scale-to-zero and would exceed the 100 CU-hours/mo free limit.
+- **Verified:** Public `GET https://krikbuzz-live-27.indiasouthcentral.cloudapp.azure.com/api/health` returned `200 {"status":"ok"}`; simulator observed committing at `commit=5ms`, `gap=2508ms`.
+
+## Database & simulator milestone
 
 Create matches with id, current_game, last_seq and current innings state. Seed demo. Store balls with primary key (match_id, seq), game number, innings, over number, batter, bowler, kind, total runs, batter runs, wicket and timestamp. Distinguish batter runs from team runs for top scorer. Add player IDs and dismissal metadata as needed. Run one simulator every 2.5 seconds and measure actual gaps. Lock the match row, increment last_seq, insert the delivery, update the snapshot and enqueue commentary in one transaction. Only publish after commit. Restart from storage. Loop by advancing current_game while keeping seq increasing. Test two loops and a process restart.
 
