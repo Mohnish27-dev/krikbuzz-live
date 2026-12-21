@@ -1,0 +1,17 @@
+{
+  "name": "krikbuzz-live",
+  "private": true,
+  "engines": {
+    "node": "^22.13.0 || >=24.0.0"
+  },
+  "workspaces": [
+    "apps/web",
+    "apps/api"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev -w @krikbuzz/web",
+    "dev:api": "npm run dev -w @krikbuzz/api",
+    "build": "npm run build -w @krikbuzz/web",
+    "test": "node --test apps/api/test/*.test.js"
+  }
+}

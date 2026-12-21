@@ -1,0 +1,46 @@
+# Krikbuzz Live · proposed architecture
+
+Only the health route, scoring helper and starter UI exist at checkpoint 1. Update this plan to reflect actual deployment before submission.
+
+```mermaid
+flowchart TD
+  UI[React browser] -->|HTTPS| API[Express API]
+  API --> DB[(PostgreSQL)]
+  SIM[Single demo simulator] -->|Commit delivery and job| DB
+  SIM -->|After commit| WS[WebSocket hub]
+  DB -->|Replay| WS
+  WS -->|Ordered events| UI
+  DB -->|Pending commentary| Worker[AI worker]
+  Worker -->|Validated result| DB
+  Worker -->|Commentary by seq| WS
+```
+
+## Next milestone
+
+Create matches with id, current_game, last_seq and current innings state. Seed demo. Store balls with primary key (match_id, seq), game number, innings, over number, batter, bowler, kind, total runs, batter runs, wicket and timestamp. Distinguish batter runs from team runs for top scorer. Add player IDs and dismissal metadata as needed. Run one simulator every 2.5 seconds and measure actual gaps. Lock the match row, increment last_seq, insert the delivery, update the snapshot and enqueue commentary in one transaction. Only publish after commit. Restart from storage. Loop by advancing current_game while keeping seq increasing. Test two loops and a process restart.
+
+Use a single Node service for REST, static assets and WebSockets initially. Keep PostgreSQL persistent. Serve through HTTPS and WSS on the same domain. Avoid hosts that suspend the simulator. Check costs and quotas through January 31. Never put model keys in the browser.
+
+## Contract and acceptance tests from screenshots 2–4
+
+| Interface | Check |
+| --- | --- |
+| GET /api/health | 200 and exactly {"status":"ok"} |
+| POST /api/auth/signup | email, password, name. Return token and user. Ignore client role and create fan. |
+| POST /api/auth/login | email, password. Return token and user. Use Bearer auth. |
+| GET /api/matches | Must include demo. |
+| GET /api/matches/:id/balls?since=42 | Return {"balls":[...]} with every seq greater than 42 in ascending order. |
+| /ws?matchId=demo&since=42 | JSON ball events with type "ball" and increasing integer seq. Test replay while new events arrive. |
+| POST /api/matches/:id/predictions | innings, over, bucket. Allow only 0-5, 6-10, 11+. Test boundaries 5, 6, 10 and 11. |
+| GET /api/matches/:id/leaderboard | Update live after scoring once per completed over. |
+| POST /api/matches/:id/chat | text. Match-only broadcast. Five messages per user per rolling ten seconds. Test sixth rejection and abusive input HTTP 422 separately. |
+| POST /api/matches/:id/ask | question. Return an answer string in {"answer":"..."}. Test unsupported facts and ties. |
+| POST /api/matches/:id/simulate | Require admin on server. Test anonymous, fan and admin separately. |
+
+## Decisions to explain
+
+- Replay race. Attach the socket in buffering mode first. Read committed highest seq H. Query since < seq <= H, ordered. Flush buffered events above H in order, discard duplicates and switch to live in the same synchronous turn. Recover gaps from storage. Store only the last contiguous applied seq in the browser alongside matching state. A fresh browser needs a score snapshot and its seq. Test disconnect after 42, replay 43–45 with 46 arriving mid-query, then verify exactly 43,44,45,46.
+- Predictions. Use a unique key (user_id, match_id, game, innings, over_number). Both simulator and prediction writes lock the same match row. Reject late entries after the first delivery, including a wide. Award 10 for exact, 3 for adjacent and 0 otherwise. Adjacent is an interpretation of “next one”. Store one result per prediction so retries cannot double points. Scope the board to the current game and disclose that decision.
+- AI. Persist a job per ball, validate output against event facts and retry failures. Send commentary separately with the original seq. For questions, let the model select an allowed intent, then compute facts with parameterized queries and fill a controlled response. Never execute generated SQL. Reject unsupported questions. Moderate before storing or broadcasting chat. Explicitly surface outages. At 2.5 seconds per delivery, 86,400 / 2.5 = 34,560 deliveries per day. Check actual model quotas and consider batching several labeled balls with independent outputs.
+- Load. Connect 50 deployed clients. Compare each receipt with server publish time using synchronized clocks and report clock uncertainty. Record maximum delay, missing, duplicate and reordered events. Test replay separately. At 100,000 fans, measure outgoing bandwidth, open sockets, memory, slow clients and reconnect bursts. Serialize once per ball. Bound queues and reconnect slow clients with replay. Add Redis fan-out across instances while keeping one simulator and durable replay.
+- UX. Keep score and connection status visible. Show a last-updated time when offline. Include loading, empty, error and retry paths, keyboard focus and concise screen-reader announcements. Add an offline scorecard once core tests pass.
