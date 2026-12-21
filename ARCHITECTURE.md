@@ -1,6 +1,6 @@
 # Krikbuzz Live · proposed architecture
 
-Checkpoint 2 is implemented locally: PostgreSQL schema (`matches`, `balls`, `commentary_jobs`), `demo` seed, transactional simulator, REST match/ball endpoints, static asset serving, and race-free `/ws` replay. Auth, predictions, leaderboard, chat, AI worker, React live UI, and HTTPS/WSS deployment are still ahead. Update this plan to reflect actual deployment before submission.
+Checkpoint 2 + Day 1 auth/hardening are implemented locally: PostgreSQL schema (`matches`, `balls`, `commentary_jobs`, `users`), `demo` seed, optional env-driven admin seed, transactional simulator, REST match/ball/auth endpoints, admin-guarded `/api/matches/:id/simulate`, Phase 1.2 middleware (CORS, request logger, JSON parser, env/body validation, centralized error handler), ESLint/Prettier setup, static asset serving, and race-free `/ws` replay. Predictions, leaderboard, chat, AI worker, React live UI, and HTTPS/WSS deployment are still ahead. Update this plan to reflect actual deployment before submission.
 
 ```mermaid
 flowchart TD
@@ -23,19 +23,19 @@ Use a single Node service for REST, static assets and WebSockets initially. Keep
 
 ## Contract and acceptance tests from screenshots 2–4
 
-| Interface | Check |
-| --- | --- |
-| GET /api/health | 200 and exactly {"status":"ok"} |
-| POST /api/auth/signup | email, password, name. Return token and user. Ignore client role and create fan. |
-| POST /api/auth/login | email, password. Return token and user. Use Bearer auth. |
-| GET /api/matches | Must include demo. |
-| GET /api/matches/:id/balls?since=42 | Return {"balls":[...]} with every seq greater than 42 in ascending order. |
-| /ws?matchId=demo&since=42 | JSON ball events with type "ball" and increasing integer seq. Test replay while new events arrive. |
-| POST /api/matches/:id/predictions | innings, over, bucket. Allow only 0-5, 6-10, 11+. Test boundaries 5, 6, 10 and 11. |
-| GET /api/matches/:id/leaderboard | Update live after scoring once per completed over. |
-| POST /api/matches/:id/chat | text. Match-only broadcast. Five messages per user per rolling ten seconds. Test sixth rejection and abusive input HTTP 422 separately. |
-| POST /api/matches/:id/ask | question. Return an answer string in {"answer":"..."}. Test unsupported facts and ties. |
-| POST /api/matches/:id/simulate | Require admin on server. Test anonymous, fan and admin separately. |
+| Interface                           | Check                                                                                                                                   |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| GET /api/health                     | 200 and exactly {"status":"ok"}                                                                                                         |
+| POST /api/auth/signup               | email, password, name. Return token and user. Ignore client role and create fan.                                                        |
+| POST /api/auth/login                | email, password. Return token and user. Use Bearer auth.                                                                                |
+| GET /api/matches                    | Must include demo.                                                                                                                      |
+| GET /api/matches/:id/balls?since=42 | Return {"balls":[...]} with every seq greater than 42 in ascending order.                                                               |
+| /ws?matchId=demo&since=42           | JSON ball events with type "ball" and increasing integer seq. Test replay while new events arrive.                                      |
+| POST /api/matches/:id/predictions   | innings, over, bucket. Allow only 0-5, 6-10, 11+. Test boundaries 5, 6, 10 and 11.                                                      |
+| GET /api/matches/:id/leaderboard    | Update live after scoring once per completed over.                                                                                      |
+| POST /api/matches/:id/chat          | text. Match-only broadcast. Five messages per user per rolling ten seconds. Test sixth rejection and abusive input HTTP 422 separately. |
+| POST /api/matches/:id/ask           | question. Return an answer string in {"answer":"..."}. Test unsupported facts and ties.                                                 |
+| POST /api/matches/:id/simulate      | Require admin on server. Test anonymous, fan and admin separately.                                                                      |
 
 ## Decisions to explain
 

@@ -70,14 +70,18 @@ export function computeNextDelivery(match, { pickOutcome = () => pickWeightedOut
 
   const batter = battingRoster[match.batterIndex % battingRoster.length];
   // Bowlers come from the tail of the bowling roster so openers aren't bowling.
-  const bowlerSlot = bowlingRoster.length - 1 - (match.bowlerIndex % Math.min(5, bowlingRoster.length));
+  const bowlerSlot =
+    bowlingRoster.length - 1 - (match.bowlerIndex % Math.min(5, bowlingRoster.length));
   const bowler = bowlingRoster[bowlerSlot];
 
   const outcome = pickOutcome(match);
   if (
     !['legal', 'wide', 'no-ball'].includes(outcome.kind) ||
-    !Number.isSafeInteger(outcome.totalRuns) || outcome.totalRuns < 0 ||
-    !Number.isSafeInteger(outcome.batterRuns) || outcome.batterRuns < 0 || outcome.batterRuns > outcome.totalRuns ||
+    !Number.isSafeInteger(outcome.totalRuns) ||
+    outcome.totalRuns < 0 ||
+    !Number.isSafeInteger(outcome.batterRuns) ||
+    outcome.batterRuns < 0 ||
+    outcome.batterRuns > outcome.totalRuns ||
     (outcome.kind !== 'legal' && outcome.totalRuns === 0) ||
     typeof outcome.wicket !== 'boolean'
   ) {
@@ -128,7 +132,8 @@ export function computeNextDelivery(match, { pickOutcome = () => pickWeightedOut
 
   const inningsAllOut = nextWickets >= match.maxWickets;
   const inningsOversDone = nextLegalBalls >= maxLegalBalls;
-  const targetChased = match.currentInnings === 2 && match.target !== null && nextRuns >= match.target;
+  const targetChased =
+    match.currentInnings === 2 && match.target !== null && nextRuns >= match.target;
 
   if (match.currentInnings === 1 && (inningsAllOut || inningsOversDone)) {
     nextInnings = 2;

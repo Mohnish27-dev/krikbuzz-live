@@ -33,6 +33,7 @@ ChatGPT assisted with starter configuration, the health route, scoring helper, t
   - `npm test` — 7/7 tests passed.
   - `npm run build` — Vite `v7.3.8` production build succeeded (`dist/` generated in `apps/web`).
 - **AI usage:** Antigravity assisted with the codebase review, Node.js version alignment, pre-commit test addition, README updates, and local verification runs.
+
 ### Checkpoint 2 (2026-12-21)
 
 - **Added:**
@@ -51,4 +52,18 @@ ChatGPT assisted with starter configuration, the health route, scoring helper, t
   - `npm run build` — Vite `v7.3.8` production build succeeded.
   - Live PostgreSQL 18 verified locally (migrations, `demo` seed, REST endpoints, WebSocket replay, real rosters, and `seq` resuming after server restart).
 - **AI usage:** Antigravity assisted with Milestone 2 implementation, live debugging fixes, tests, and documentation updates.
-- **Current status:** Local checkpoint 2 complete (PostgreSQL persistence, simulator, REST API, and race-free WebSocket replay). No React live UI, authentication, test logins, predictions, leaderboard, chat, AI commentary worker, `/ask`, admin `/simulate`, or deployment yet.
+- **Current status:** Local checkpoint 2 + Day 1 completion (auth, `users` table, Phase 1.2 middleware/validation, ESLint/Prettier). No React live UI, predictions, leaderboard, chat, AI commentary worker, `/ask`, simulator trigger wiring on `POST /api/matches/:id/simulate`, or deployment yet.
+
+### Day 1 auth & Phase 1.2 completion (2026-12-21)
+
+- **Added:**
+  - `users` table migration: `apps/api/sql/002_users.sql` with `role IN ('fan', 'admin')` and case-insensitive unique email index (`lower(email)`).
+  - Environment validation: `apps/api/src/env.js` validating `PORT`, `DATABASE_URL`, `SIMULATOR_INTERVAL_MS`, `CORS_ORIGIN`, `JWT_SECRET`, `JWT_EXPIRES_IN_SECONDS`, and optional `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` seed pair. Expanded `.env.example`.
+  - Phase 1.2 HTTP helpers: `apps/api/src/http.js` (`HttpError`, request logger, CORS middleware, centralized error handler for JSON/unique/HTTP errors, query & signup/login payload validation).
+  - Authentication module (zero extra runtime dependencies using Node `crypto`): `apps/api/src/auth.js` (`scrypt` salted password hashing with `timingSafeEqual`, HS256 JWT sign/verify, Bearer token extraction, auth middleware, `requireRole`).
+  - Store/DB updates: `createUser`, `findUserByEmail`, `findUserById` in `apps/api/src/store.js`, plus `mapUserRow` and env-driven `seedAdminUser` in `apps/api/src/db.js` / `apps/api/src/migrate.js`.
+  - API routes in `apps/api/src/app.js`: `POST /api/auth/signup` (always creates `fan`, ignoring client `role`), `POST /api/auth/login`, and admin-guarded `POST /api/matches/:id/simulate` (returns `401` anonymous, `403` fan, `404` unknown match, `202` authorized admin stub).
+  - ESLint 10 flat config (`eslint.config.js`), Prettier config (`.prettierrc.json`, `.prettierignore`), and `lint` / `format` / `format:check` scripts in root `package.json`.
+  - Tests: `apps/api/test/day1.test.js` covering env validation, password hashing, JWT checks, signup/login flows, role guards, middleware, and optional live PostgreSQL `users` test.
+- **Note:** Kept raw `pg` + SQL migrations (Drizzle ORM skipped per decision). Add `JWT_SECRET` (at least 16 chars; 32+ recommended) to your local `.env` before calling auth endpoints.
+- **AI usage:** Antigravity assisted with Day 1 gap analysis, auth & Phase 1.2 implementation, ESLint/Prettier setup, tests, and documentation updates.

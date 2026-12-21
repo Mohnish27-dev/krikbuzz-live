@@ -2,45 +2,59 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
-import { createPool, runMigrations, seedDemoMatch } from './db.js';
+import { createPool, runMigrations, seedAdminUser, seedDemoMatch } from './db.js';
+import { validateEnv } from './env.js';
 import { createPgStore } from './store.js';
 import { startSimulator } from './simulator.js';
 import { attachWebSocketHub } from './ws.js';
 
-const port = Number(process.env.PORT ?? 3000);
-const databaseUrl = process.env.DATABASE_URL;
-const staticDir = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '../../web/dist',
-);
+const config = validateEnv(process.env);
+for (const warning of config.warnings) {
+  console.warn(`Config warning: ${warning}`);
+}
 
-const pool = databaseUrl ? createPool(databaseUrl) : null;
+const staticDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
+
+const pool = config.databaseUrl ? createPool(config.databaseUrl) : null;
 const store = pool ? createPgStore(pool) : null;
 
 if (pool) {
   await runMigrations(pool);
   await seedDemoMatch(pool);
+  if (config.adminSeed) {
+    await seedAdminUser(pool, config.adminSeed);
+  }
 } else {
-  console.warn('DATABASE_URL is not set; starting with /api/health only (no DB, WS replay, or simulator).');
+  console.warn(
+    'DATABASE_URL is not set; starting with /api/health only (no DB, auth, WS replay, or simulator).',
+  );
 }
 
-const app = createApp({ store, staticDir });
+const app = createApp({
+  store,
+  staticDir,
+  jwtSecret: config.jwtSecret,
+  jwtExpiresInSeconds: config.jwtExpiresInSeconds,
+  corsOrigins: config.corsOrigins,
+});
 const server = http.createServer(app);
 const hub = store ? attachWebSocketHub(server, { store, path: '/ws' }) : null;
 
 let simulator = null;
 
-server.listen(port, () => {
-  console.log(`Krikbuzz API listening on port ${port}`);
+server.listen(config.port, () => {
+  console.log(`Krikbuzz API listening on port ${config.port}`);
   if (store) {
     simulator = startSimulator({
       store,
       hub,
       matchId: 'demo',
-      intervalMs: Number(process.env.SIMULATOR_INTERVAL_MS ?? 2500),
+      intervalMs: config.simulatorIntervalMs,
       onTick: ({ seq, gameNumber, innings, commitMs, actualGapMs }) => {
         const gap = actualGapMs === null ? 'first' : `${actualGapMs}ms`;
-        console.log(`demo seq=${seq} game=${gameNumber} inn=${innings} commit=${commitMs}ms gap=${gap}`);
+        console.log(
+          `demo seq=${seq} game=${gameNumber} inn=${innings} commit=${commitMs}ms gap=${gap}`,
+        );
       },
     });
   }

@@ -64,9 +64,7 @@ function createMemoryStore(initialMatch = { ...DEMO_MATCH }) {
       const m = matches.get(matchId);
       if (!m) return null;
       const highestSeq = m.lastSeq;
-      const balls = ballsByMatch
-        .get(matchId)
-        .filter((b) => b.seq > since && b.seq <= highestSeq);
+      const balls = ballsByMatch.get(matchId).filter((b) => b.seq > since && b.seq <= highestSeq);
       return { match: { ...m }, highestSeq, balls: balls.map((b) => ({ ...b })) };
     },
     async commitNextBall(matchId, buildNext) {
@@ -143,8 +141,13 @@ test('computeNextDelivery distinguishes batterRuns from totalRuns on extras and 
   // Default weighted outcome picker must work when no custom pickOutcome is passed.
   const defaultDelivery = computeNextDelivery(baseMatch);
   assert.ok(['legal', 'wide', 'no-ball'].includes(defaultDelivery.ball.kind));
-  assert.ok(Number.isSafeInteger(defaultDelivery.ball.totalRuns) && defaultDelivery.ball.totalRuns >= 0);
-  assert.ok(defaultDelivery.ball.batterRuns >= 0 && defaultDelivery.ball.batterRuns <= defaultDelivery.ball.totalRuns);
+  assert.ok(
+    Number.isSafeInteger(defaultDelivery.ball.totalRuns) && defaultDelivery.ball.totalRuns >= 0,
+  );
+  assert.ok(
+    defaultDelivery.ball.batterRuns >= 0 &&
+      defaultDelivery.ball.batterRuns <= defaultDelivery.ball.totalRuns,
+  );
 });
 
 test('two full game loops advance currentGame while seq increases strictly', async () => {
@@ -210,7 +213,10 @@ test('process restart resumes cleanly from persisted match state and seq', async
 
   const balls = store.ballsByMatch.get('demo');
   assert.equal(balls.length, 9);
-  assert.deepEqual(balls.map((b) => b.seq), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(
+    balls.map((b) => b.seq),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9],
+  );
 
   const matchAfter = await store.getMatch('demo');
   const expectedScore = scoreInnings(balls);
@@ -263,7 +269,10 @@ test('GET /api/matches and GET /api/matches/:id/balls?since=N follow the contrac
   const ballsRes = await fetch(`${baseUrl}/api/matches/demo/balls?since=2`);
   assert.equal(ballsRes.status, 200);
   const ballsBody = await ballsRes.json();
-  assert.deepEqual(ballsBody.balls.map((b) => b.seq), [3, 4, 5]);
+  assert.deepEqual(
+    ballsBody.balls.map((b) => b.seq),
+    [3, 4, 5],
+  );
 
   const badSince = await fetch(`${baseUrl}/api/matches/demo/balls?since=-1`);
   assert.equal(badSince.status, 400);
@@ -285,8 +294,12 @@ test('WebSocket replay race delivers exactly 43, 44, 45, 46 with no gaps or dupl
   // Gate the replay query so we can deterministically publish ball 46 mid-query.
   let releaseReplay;
   let replayStarted;
-  const replayStartedPromise = new Promise((resolve) => { replayStarted = resolve; });
-  const replayGate = new Promise((resolve) => { releaseReplay = resolve; });
+  const replayStartedPromise = new Promise((resolve) => {
+    replayStarted = resolve;
+  });
+  const replayGate = new Promise((resolve) => {
+    releaseReplay = resolve;
+  });
 
   const gatedStore = {
     ...store,
@@ -370,7 +383,10 @@ test(
 
       const replay = await pgStore.getSnapshotAndBallsSince(matchId, 0);
       assert.equal(replay.highestSeq, 2);
-      assert.deepEqual(replay.balls.map((b) => b.seq), [1, 2]);
+      assert.deepEqual(
+        replay.balls.map((b) => b.seq),
+        [1, 2],
+      );
 
       const jobs = await pool.query(
         'SELECT seq, status FROM commentary_jobs WHERE match_id = $1 ORDER BY seq ASC',

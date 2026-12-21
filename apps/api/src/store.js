@@ -1,7 +1,42 @@
-import { mapBallRow, mapMatchRow } from './db.js';
+import { mapBallRow, mapMatchRow, mapUserRow } from './db.js';
 
 export function createPgStore(pool) {
   return {
+    async createUser({ email, passwordHash, name, role = 'fan' }) {
+      const result = await pool.query(
+        `INSERT INTO users (email, password_hash, name, role)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, email, name, role, created_at`,
+        [email.trim().toLowerCase(), passwordHash, name.trim(), role],
+      );
+      return mapUserRow(result.rows[0]);
+    },
+
+    async findUserByEmail(email) {
+      const result = await pool.query(
+        `SELECT id, email, password_hash, name, role, created_at
+         FROM users
+         WHERE lower(email) = lower($1)`,
+        [email.trim()],
+      );
+      const row = result.rows[0];
+      if (!row) return null;
+      return {
+        ...mapUserRow(row),
+        passwordHash: row.password_hash,
+      };
+    },
+
+    async findUserById(userId) {
+      const result = await pool.query(
+        `SELECT id, email, name, role, created_at
+         FROM users
+         WHERE id = $1`,
+        [userId],
+      );
+      return mapUserRow(result.rows[0]);
+    },
+
     async listMatches() {
       const result = await pool.query('SELECT * FROM matches ORDER BY id ASC');
       return result.rows.map(mapMatchRow);
@@ -13,10 +48,7 @@ export function createPgStore(pool) {
     },
 
     async getBallsSince(matchId, since = 0) {
-      const matchResult = await pool.query(
-        'SELECT last_seq FROM matches WHERE id = $1',
-        [matchId],
-      );
+      const matchResult = await pool.query('SELECT last_seq FROM matches WHERE id = $1', [matchId]);
       if (matchResult.rowCount === 0) return null;
 
       const ballsResult = await pool.query(
@@ -37,10 +69,7 @@ export function createPgStore(pool) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
-        const matchResult = await client.query(
-          'SELECT * FROM matches WHERE id = $1',
-          [matchId],
-        );
+        const matchResult = await client.query('SELECT * FROM matches WHERE id = $1', [matchId]);
         if (matchResult.rowCount === 0) {
           await client.query('COMMIT');
           return null;
@@ -72,10 +101,9 @@ export function createPgStore(pool) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        const locked = await client.query(
-          'SELECT * FROM matches WHERE id = $1 FOR UPDATE',
-          [matchId],
-        );
+        const locked = await client.query('SELECT * FROM matches WHERE id = $1 FOR UPDATE', [
+          matchId,
+        ]);
         if (locked.rowCount === 0) {
           throw new Error(`Match not found: ${matchId}`);
         }

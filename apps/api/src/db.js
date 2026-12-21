@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { hashPassword } from './auth.js';
 
 const { Pool } = pg;
 
@@ -15,9 +16,7 @@ export function createPool(connectionString) {
 }
 
 export async function runMigrations(pool) {
-  const files = (await fs.readdir(SQL_DIR))
-    .filter((name) => name.endsWith('.sql'))
-    .sort();
+  const files = (await fs.readdir(SQL_DIR)).filter((name) => name.endsWith('.sql')).sort();
 
   const client = await pool.connect();
   try {
@@ -29,17 +28,13 @@ export async function runMigrations(pool) {
       )
     `);
     for (const filename of files) {
-      const existing = await client.query(
-        'SELECT 1 FROM schema_migrations WHERE filename = $1',
-        [filename],
-      );
+      const existing = await client.query('SELECT 1 FROM schema_migrations WHERE filename = $1', [
+        filename,
+      ]);
       if (existing.rowCount > 0) continue;
       const sql = await fs.readFile(path.join(SQL_DIR, filename), 'utf8');
       await client.query(sql);
-      await client.query(
-        'INSERT INTO schema_migrations (filename) VALUES ($1)',
-        [filename],
-      );
+      await client.query('INSERT INTO schema_migrations (filename) VALUES ($1)', [filename]);
     }
     await client.query('COMMIT');
   } catch (error) {
@@ -125,4 +120,29 @@ export function mapBallRow(row) {
     dismissedBatterId: row.dismissed_batter_id,
     recordedAt: row.recorded_at instanceof Date ? row.recorded_at.toISOString() : row.recorded_at,
   };
+}
+
+export function mapUserRow(row) {
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    email: row.email,
+    name: row.name,
+    role: row.role,
+    createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
+  };
+}
+
+export async function seedAdminUser(pool, adminSeed) {
+  if (!adminSeed?.email || !adminSeed?.password) return null;
+  const email = adminSeed.email.trim().toLowerCase();
+  const passwordHash = await hashPassword(adminSeed.password);
+  const result = await pool.query(
+    `INSERT INTO users (email, password_hash, name, role)
+     VALUES ($1, $2, $3, 'admin')
+     ON CONFLICT (lower(email)) DO NOTHING
+     RETURNING id, email, name, role, created_at`,
+    [email, passwordHash, adminSeed.name?.trim() || 'Admin'],
+  );
+  return mapUserRow(result.rows[0]);
 }

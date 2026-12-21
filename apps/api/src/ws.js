@@ -95,11 +95,14 @@ export function attachWebSocketHub(server, { store, path = '/ws', logger = conso
 
     // 3. Flush snapshot, replay rows, and buffered live events above H
     // in one synchronous turn, deduplicating and switching straight to live.
-    sendJson(socket, JSON.stringify({
-      type: 'snapshot',
-      match: replay.match,
-      seq: replay.highestSeq,
-    }));
+    sendJson(
+      socket,
+      JSON.stringify({
+        type: 'snapshot',
+        match: replay.match,
+        seq: replay.highestSeq,
+      }),
+    );
 
     for (const ball of replay.balls) {
       if (ball.seq > entry.lastSentSeq) {

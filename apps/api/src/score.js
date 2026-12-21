@@ -5,10 +5,13 @@ export function scoreInnings(deliveries) {
   let legalBalls = 0;
 
   for (const ball of deliveries) {
-    if (!['legal', 'wide', 'no-ball'].includes(ball.kind) ||
-        !Number.isSafeInteger(ball.totalRuns) || ball.totalRuns < 0 ||
-        (ball.kind !== 'legal' && ball.totalRuns === 0) ||
-        typeof ball.wicket !== 'boolean') {
+    if (
+      !['legal', 'wide', 'no-ball'].includes(ball.kind) ||
+      !Number.isSafeInteger(ball.totalRuns) ||
+      ball.totalRuns < 0 ||
+      (ball.kind !== 'legal' && ball.totalRuns === 0) ||
+      typeof ball.wicket !== 'boolean'
+    ) {
       throw new TypeError('Invalid delivery');
     }
     runs += ball.totalRuns;
@@ -17,6 +20,6 @@ export function scoreInnings(deliveries) {
   }
 
   const overs = `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
-  const runRate = legalBalls === 0 ? null : runs * 6 / legalBalls;
+  const runRate = legalBalls === 0 ? null : (runs * 6) / legalBalls;
   return { runs, wickets, legalBalls, overs, runRate };
 }
