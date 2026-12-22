@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 300" preserveAspectRatio="none">
+<defs>
+ <radialGradient id="sky" cx=".5" cy="1" r=".8">
+ <stop stop-color="#4446a3"/><stop offset=".54" stop-color="#212556"/><stop offset="1" stop-color="#10122f"/>
+ </radialGradient>
+ <radialGradient id="halo"><stop stop-color="#eef6ff" stop-opacity=".95"/><stop offset=".14" stop-color="#9999ff" stop-opacity=".65"/><stop offset=".5" stop-color="#6561ff" stop-opacity=".24"/><stop offset="1" stop-color="#615aff" stop-opacity="0"/></radialGradient>
+ <linearGradient id="beam" x2="0" y2="1"><stop stop-color="#b1bcff" stop-opacity=".24"/><stop offset="1" stop-color="#6973ff" stop-opacity="0"/></linearGradient>
+ <pattern id="bulbs" width="7" height="6" patternUnits="userSpaceOnUse"><rect width="5" height="4" rx="1.4" fill="#fff"/></pattern>
+ <g id="tower">
+ <path d="M-8 126L-3 0H3L8 126M-7 100L6 80L-5 60L4 40L-3 20" stroke="#696fa2" fill="none" stroke-width="2"/>
+ <path d="M-37 8L-96 198L330 205L37 -5Z" fill="url(#beam)"/>
+ <path d="M-37 8L45 198L221 205L37 -5Z" fill="url(#beam)" opacity=".5"/>
+ <ellipse rx="143" ry="120" fill="url(#halo)"/>
+ <g transform="rotate(-12) translate(-37 -13)"><rect width="74" height="27" rx="3" fill="#b5cbff" fill-opacity=".45"/><rect width="74" height="27" fill="url(#bulbs)"/></g>
+ </g>
+ <pattern id="crowd" width="71" height="27" patternUnits="userSpaceOnUse">
+ <path stroke="#4b4d8b" stroke-width="3" stroke-dasharray="2 2 4 1 1 2" d="M0 2h71M0 11h71M0 21h71"/>
+ <path stroke="#9f9cfd" stroke-dasharray="1 7 2 4 1 10 3 5 1 12" stroke-width="2" d="M0 7h71M-23 17h94M-43 25h114"/>
+ <path stroke="#ffe3b9" stroke-dasharray="2 25 1 14 1 20" stroke-width="1.5" d="M0 4h71M-8 13h79M-37 22h108"/>
+ </pattern>
+ <g id="stand">
+ <path d="M-10 142Q600 343 1210 142v230H-10Z" fill="#0d112f"/>
+ <path d="M-10 147Q600 348 1210 147" stroke="#a2a8ff" stroke-width="3" stroke-dasharray="25 2 4 2" fill="none"/>
+ <path d="M-10 158Q600 353 1210 158" stroke="#585e9d" stroke-width="6" fill="none"/>
+ <path d="M-10 159Q600 354 1210 159" stroke="#cec9ff" stroke-width="4" stroke-dasharray="3 19 1 10" fill="none"/>
+ <path d="M-10 165Q600 354 1210 165V225Q600 365 -10 225Z" fill="url(#crowd)"/>
+ </g>
+</defs>
+<rect width="1200" height="300" fill="url(#sky)"/>
+<use xlink:href="#tower" transform="translate(55 91)"/>
+<use xlink:href="#tower" transform="translate(1145 91) scale(-1 1)"/>
+<use xlink:href="#tower" transform="translate(353 161) scale(.43)" opacity=".12"/>
+<use xlink:href="#tower" transform="translate(847 161) scale(-.43 .43)" opacity=".12"/>
+<use xlink:href="#stand"/>
+<use xlink:href="#stand" transform="translate(0 62) scale(1 .86)"/>
+<path d="M0 264Q600 377 1200 264" stroke="#646acc" stroke-width="8" fill="none"/>
+<path d="M0 260Q600 373 1200 260" stroke="#dfecff" stroke-width="2" stroke-dasharray="51 4" fill="none"/>
+<path d="M0 272Q600 380 1200 272V300H0Z" fill="url(#crowd)"/>
+</svg>

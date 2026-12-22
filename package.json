@@ -10,6 +10,7 @@
     "apps/api"
   ],
   "scripts": {
+    "test:web": "npm run build && node --test apps/web/test/*.test.mjs",
     "dev:web": "npm run dev -w @krikbuzz/web",
     "dev:api": "npm run dev -w @krikbuzz/api",
     "build": "npm run build -w @krikbuzz/web",
@@ -22,6 +23,7 @@
     "@eslint/js": "^10.0.1",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
+    "playwright": "^1.66.0",
     "prettier": "^3.10.3"
   }
 }

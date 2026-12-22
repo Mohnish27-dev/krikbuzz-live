@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --watch src/index.js",
+    "dev": "node --watch --env-file-if-exists=../../.env src/index.js",
     "start": "node src/index.js",
     "db:migrate": "node src/migrate.js"
   },

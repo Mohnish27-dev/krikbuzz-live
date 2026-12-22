@@ -1,8 +1,18 @@
-# Krikbuzz Live · Day 1 deployed
+# Krikbuzz Live
 
 Live HTTPS/WSS deployment on Azure for Students: **`https://krikbuzz-live-27.indiasouthcentral.cloudapp.azure.com`**
 
-The API serves health, auth (`signup`/`login`), admin-guarded `/api/matches/:id/simulate`, matches, ordered ball history, race-free WebSocket replay (`/ws`), and built static web assets when `apps/web/dist` exists. PostgreSQL stores `users`, `matches`, `balls`, and pending `commentary_jobs`, and a single simulator persists deliveries every 2.5 seconds (`Mumbai Indians` vs `Royal Challengers Bengaluru`). The web page still shows the starter heading. There is no React live UI, prediction, chat, AI commentary worker, or `/ask` yet.
+## Mobile match centre (local)
+
+Run `npm ci` and `npm run dev:web` from the repository root. Open http://localhost:5173 for the seeded match, or use `?match=ID`. With no API the page shows a labelled local simulation and automatically retries. Start `npm run dev:api` in a separate terminal with the root `.env` configured for live data. It runs migrations, seeds the demo match and starts the simulator. Vite forwards `/api` and `/ws` to the configured port (default 3000).
+
+The client loads the match summary and current game deliveries, then subscribes from the summary sequence. The browser shares the simulator’s pure scoring and innings logic with the API. Score, full scorecard and ball feed update from the same events. Reconnects replay missing deliveries. The API also serves the built client from `apps/web/dist`.
+
+Signup and login use the API. Only profile data is kept for the tab session. Predictions and the current-game leaderboard are local practice. Chat uses browser storage shared across tabs on the same origin and retains the last 50 messages. Ask the match answers supported questions from the scorecard and delivery history. Multi-user fan services and AI endpoints remain future work.
+
+Run `npx playwright install chromium` once or set `BROWSER_EXE` to an installed Chromium executable. `npm run test:web` builds the web client and runs a browser test with the Express app, WebSocket hub and an in-memory match store. No database is needed for this test.
+
+## Server setup
 
 Use Node 22 LTS (`>=22.13.0`) or Node 24 LTS (see `.nvmrc` and the `engines` field in `package.json`). In the repository root run `npm ci`, `npm test`, then `npm run build`. Copy `.env.example` to `.env`, set `DATABASE_URL` and `JWT_SECRET` (plus optional `CORS_ORIGIN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME`), run `node --env-file=.env apps/api/src/migrate.js`, and start the single server with `node --env-file=.env apps/api/src/index.js` (visit http://localhost:3000/api/health or connect to `ws://localhost:3000/ws?matchId=demo&since=0`). Run all tests including live PostgreSQL tests with `node --env-file=.env --test apps/api/test/*.test.js`. Code quality checks: `npm run lint` and `npm run format:check`.
 

@@ -1,6 +1,8 @@
 # Krikbuzz Live · architecture
 
-Day 1 + Checkpoint 2 are implemented and deployed live on **Azure for Students** over HTTPS/WSS at `https://krikbuzz-live-27.indiasouthcentral.cloudapp.azure.com`. Implemented components: PostgreSQL schema (`matches`, `balls`, `commentary_jobs`, `users`), `demo` seed, optional env-driven admin seed, transactional simulator, REST match/ball/auth endpoints, admin-guarded `/api/matches/:id/simulate`, Phase 1.2 middleware (CORS, request logger, JSON parser, env/body validation, centralized error handler), ESLint/Prettier setup, static asset serving, Caddy TLS proxy, and race-free `/ws` replay. Predictions, leaderboard, chat, AI worker, `/ask`, and the React live UI are still ahead.
+Day 1 + Checkpoint 2 are implemented and deployed live on **Azure for Students** over HTTPS/WSS at `https://krikbuzz-live-27.indiasouthcentral.cloudapp.azure.com`. Implemented components: PostgreSQL schema (`matches`, `balls`, `commentary_jobs`, `users`), `demo` seed, optional env-driven admin seed, transactional simulator, REST match/ball/auth endpoints, admin-guarded `/api/matches/:id/simulate`, Phase 1.2 middleware (CORS, request logger, JSON parser, env/body validation, centralized error handler), ESLint/Prettier setup, static asset serving, Caddy TLS proxy, and race-free `/ws` replay.
+
+The local React client loads the match summary and deliveries since the last game ended. It discards any rows newer than the summary before subscribing from that same sequence. It then applies ordered events with the shared engine and builds both views from the shared scorecard code. A gap or reset triggers a fresh read. Predictions, leaderboard and chat use browser storage. Match questions use deterministic rules. Server-side fan services and AI remain planned.
 
 ```mermaid
 flowchart TD
