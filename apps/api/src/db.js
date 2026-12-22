@@ -3,6 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { hashPassword } from './auth.js';
+import { formatOvers, runsPerOver } from './score.js';
+
+export { formatOvers };
 
 const { Pool } = pg;
 
@@ -71,13 +74,9 @@ export async function seedDemoMatch(pool, match = DEMO_MATCH) {
   );
 }
 
-export function formatOvers(legalBalls) {
-  return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
-}
-
 export function mapMatchRow(row) {
   if (!row) return null;
-  const runRate = row.legal_balls === 0 ? null : (row.runs * 6) / row.legal_balls;
+  const runRate = runsPerOver(row.runs, row.legal_balls);
   return {
     id: row.id,
     title: row.title,

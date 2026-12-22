@@ -1,3 +1,11 @@
+export function formatOvers(legalBalls) {
+  return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
+}
+
+export function runsPerOver(runs, legalBalls) {
+  return legalBalls === 0 ? null : (runs * 6) / legalBalls;
+}
+
 // Input is one innings, in delivery order. Runs already include extras.
 export function scoreInnings(deliveries) {
   let runs = 0;
@@ -19,7 +27,7 @@ export function scoreInnings(deliveries) {
     if (ball.kind === 'legal') legalBalls += 1;
   }
 
-  const overs = `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
-  const runRate = legalBalls === 0 ? null : (runs * 6) / legalBalls;
+  const overs = formatOvers(legalBalls);
+  const runRate = runsPerOver(runs, legalBalls);
   return { runs, wickets, legalBalls, overs, runRate };
 }

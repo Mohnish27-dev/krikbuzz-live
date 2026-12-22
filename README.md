@@ -107,3 +107,14 @@ ChatGPT assisted with starter configuration, the health route, scoring helper, t
 - **Verified:** Repo made public on GitHub; public `GET /api/health` returned `{"status":"ok"}` over HTTPS; simulator running continuously (`commit=5ms`, `gap=2508ms` observed).
 - **Current status:** Day 1 complete and live (Phases 1.1, 1.2, 1.4, 1.5, plus core real-time simulator and `/ws` replay). Remaining ahead: React live UI, simulator trigger wiring on `POST /api/matches/:id/simulate`, predictions, leaderboard, chat, AI commentary worker, `/ask`, and remaining feature tables.
 - **AI usage:** Antigravity assisted with hosting comparison, Azure VM & region policy troubleshooting, deployment commands, and documentation updates.
+
+## Phase 2.2 scorecard
+
+`computeScorecard(match, gameBalls)` in `apps/api/src/scorecard.js` takes a match snapshot and the full delivery history for its current game. Pass each delivery once, with its stored sequence number. The function sorts a copy by sequence and computes scores from the deliveries. A partial replay will produce partial statistics.
+
+The top level describes the current innings. During a chase, `previousInnings` holds the first innings with its own player figures and wicket history. The engine advances to a new game immediately after a completed chase, so retain the chase snapshot and final delivery to calculate its closing figures.
+
+- `runRate` and `requiredRunRate` are unrounded runs per over. RRR is null outside a chase, without a target, or when out of balls and short. Reaching the target returns zero even on the last ball.
+- `batters` count no-balls faced and exclude wides. `bowlers` count legal balls for overs and economy. Rates with a zero denominator are null.
+- `partnership` includes extras and counts legal balls since the last wicket. `boundaries` count fours and sixes off the bat. `extras.other` records legal-ball extras separately from bowler runs.
+- `remainingBalls` is clamped to zero. `fallOfWickets` and `recentSix` are in chronological order. The latter includes illegal deliveries.

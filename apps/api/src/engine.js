@@ -33,7 +33,7 @@ for (const team of Object.values(TEAM_ROSTERS)) {
 }
 Object.freeze(TEAM_ROSTERS);
 
-function getRoster(teamName, fallbackPrefix) {
+export function getRoster(teamName, fallbackPrefix) {
   if (Object.hasOwn(TEAM_ROSTERS, teamName)) return TEAM_ROSTERS[teamName];
   return Array.from({ length: 11 }, (_, i) => ({
     id: `${fallbackPrefix}-${i + 1}`,
