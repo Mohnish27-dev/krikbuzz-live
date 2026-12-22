@@ -33,7 +33,9 @@ function createMemoryStore(initialMatch = { ...DEMO_MATCH }) {
       overs: formatOvers(m.legalBalls ?? 0),
       runRate: (m.legalBalls ?? 0) === 0 ? null : ((m.runs ?? 0) * 6) / m.legalBalls,
       target: m.target ?? null,
-      batterIndex: m.batterIndex ?? 0,
+      strikerIndex: m.strikerIndex ?? 0,
+      nonStrikerIndex: m.nonStrikerIndex ?? 1,
+      nextBatterIndex: m.nextBatterIndex ?? 2,
       bowlerIndex: m.bowlerIndex ?? 0,
       updatedAt: new Date().toISOString(),
     });
@@ -104,7 +106,9 @@ test('computeNextDelivery distinguishes batterRuns from totalRuns on extras and 
     wickets: 0,
     legalBalls: 0,
     target: null,
-    batterIndex: 0,
+    strikerIndex: 0,
+    nonStrikerIndex: 1,
+    nextBatterIndex: 2,
     bowlerIndex: 0,
   };
 
@@ -136,7 +140,7 @@ test('computeNextDelivery distinguishes batterRuns from totalRuns on extras and 
   assert.equal(wicket.ball.dismissedBatterId, wicket.ball.batterId);
   assert.equal(wicket.nextMatch.wickets, 1);
   assert.equal(wicket.nextMatch.legalBalls, 1);
-  assert.equal(wicket.nextMatch.batterIndex, 1);
+  assert.equal(wicket.nextMatch.strikerIndex, 2);
 
   // Default weighted outcome picker must work when no custom pickOutcome is passed.
   const defaultDelivery = computeNextDelivery(baseMatch);
@@ -396,6 +400,45 @@ test(
         { seq: 1, status: 'pending' },
         { seq: 2, status: 'pending' },
       ]);
+
+      const restarted = createPgStore(pool);
+      const single = (match) =>
+        computeNextDelivery(match, {
+          pickOutcome: () => ({ kind: 'legal', totalRuns: 1, batterRuns: 1, wicket: false }),
+        });
+      for (let i = 2; i < 11; i++) await restarted.commitNextBall(matchId, single);
+      const before = await restarted.getMatch(matchId);
+      assert.equal(before.strikerIndex, 1);
+      assert.equal(before.nonStrikerIndex, 0);
+      assert.equal(before.nextBatterIndex, 2);
+      await assert.rejects(
+        restarted.commitNextBall(matchId, (match) => {
+          const transition = single(match);
+          transition.result.margin = -1;
+          return transition;
+        }),
+        { code: '23514' },
+      );
+      assert.deepEqual(await restarted.getMatch(matchId), before);
+      assert.deepEqual((await restarted.getBallsSince(matchId, 11)).balls, []);
+      await restarted.commitNextBall(matchId, single);
+      await restarted.commitNextBall(matchId, single);
+      const results = await pool.query(
+        'SELECT game_number, final_seq, outcome, margin, winner, first_runs, second_runs FROM game_results WHERE match_id=$1',
+        [matchId],
+      );
+      assert.deepEqual(results.rows, [
+        {
+          game_number: 1,
+          final_seq: 12,
+          outcome: 'tie',
+          margin: 0,
+          winner: null,
+          first_runs: 6,
+          second_runs: 6,
+        },
+      ]);
+      assert.equal((await restarted.getMatch(matchId)).currentGame, 2);
     } finally {
       await pool.query('DELETE FROM matches WHERE id = $1', [matchId]);
       await pool.end();

@@ -94,7 +94,11 @@ export function mapMatchRow(row) {
     overs: formatOvers(row.legal_balls),
     runRate,
     target: row.target,
-    batterIndex: row.batter_index,
+    batterIndex: row.striker_index, // Day 1 snapshot alias
+    strikerIndex: row.striker_index,
+    nonStrikerIndex: row.non_striker_index,
+    nextBatterIndex: row.next_batter_index,
+    legacyDismissals: row.legacy_dismissals,
     bowlerIndex: row.bowler_index,
     updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : row.updated_at,
   };

@@ -109,7 +109,7 @@ export function createPgStore(pool) {
         }
 
         const currentMatch = mapMatchRow(locked.rows[0]);
-        const { ball, nextMatch } = buildNext(currentMatch);
+        const { ball, nextMatch, result } = buildNext(currentMatch);
         const nextSeq = currentMatch.lastSeq + 1;
 
         const ballInsert = await client.query(
@@ -143,6 +143,33 @@ export function createPgStore(pool) {
           ],
         );
 
+        if (nextMatch.currentGame !== currentMatch.currentGame) {
+          if (
+            result?.gameNumber !== currentMatch.currentGame ||
+            nextMatch.currentGame !== currentMatch.currentGame + 1
+          ) {
+            throw new Error('Game advance requires a matching result');
+          }
+          await client.query(
+            `INSERT INTO game_results (
+              match_id, game_number, final_seq, first_team, first_runs,
+              second_team, second_runs, winner, outcome, margin
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+            [
+              matchId,
+              result.gameNumber,
+              nextSeq,
+              result.firstTeam,
+              result.firstRuns,
+              result.secondTeam,
+              result.secondRuns,
+              result.winner,
+              result.outcome,
+              result.margin,
+            ],
+          );
+        }
+
         const matchUpdate = await client.query(
           `UPDATE matches SET
             team_batting = $2,
@@ -154,8 +181,11 @@ export function createPgStore(pool) {
             wickets = $8,
             legal_balls = $9,
             target = $10,
-            batter_index = $11,
+            striker_index = $11,
             bowler_index = $12,
+            non_striker_index = $13,
+            next_batter_index = $14,
+            legacy_dismissals = $15,
             updated_at = NOW()
           WHERE id = $1
           RETURNING *`,
@@ -170,8 +200,11 @@ export function createPgStore(pool) {
             nextMatch.wickets,
             nextMatch.legalBalls,
             nextMatch.target ?? null,
-            nextMatch.batterIndex,
+            nextMatch.strikerIndex,
             nextMatch.bowlerIndex,
+            nextMatch.nonStrikerIndex,
+            nextMatch.nextBatterIndex,
+            nextMatch.legacyDismissals,
           ],
         );
 
@@ -186,6 +219,7 @@ export function createPgStore(pool) {
         return {
           ball: mapBallRow(ballInsert.rows[0]),
           match: mapMatchRow(matchUpdate.rows[0]),
+          result,
           commentaryJob: jobInsert.rows[0],
         };
       } catch (error) {

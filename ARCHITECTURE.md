@@ -24,6 +24,14 @@ flowchart TD
 - **Cost & limits check (through January 31):** `Standard_B2ts_v2` is priced at `0.0112 USD/hr` (~`$8.18/mo`, eligible for the 750 hrs/mo Azure for Students allowance). Even without the free-hours offset, running 24/7 through January 31 stays far under the `$100` student credit. Avoided Neon free Postgres because a continuous 2.5s simulator prevents scale-to-zero and would exceed the 100 CU-hours/mo free limit.
 - **Verified:** Public `GET https://krikbuzz-live-27.indiasouthcentral.cloudapp.azure.com/api/health` returned `200 {"status":"ok"}`; simulator observed committing at `commit=5ms`, `gap=2508ms`.
 
+## Day 2 cricket engine
+
+The timer in `simulator.js` picks an outcome. The pure function `applyDelivery(match, outcome)` in `engine.js` returns the delivery, next state and an optional game result. It accepts its own next state for deterministic replay. `scoreInnings` independently totals an ordered innings.
+
+Roster indices start at zero. The openers occupy positions 0 and 1. Caught and bowled dismissals replace the striker with the next unused batter. The value 11 means the XI is exhausted. Odd completed runs change ends, excluding the automatic extra on a wide or no-ball. The sixth legal delivery swaps ends again. Each innings resets the pair and bowler.
+
+The store locks the match row and inserts the ball. On the final delivery it inserts the result before updating `current_game`. Both writes, the snapshot update and the commentary job commit together. A failed insert rolls back the delivery and leaves the sequence available for retry. WebSocket publication follows commit.
+
 ## Database & simulator milestone
 
 Create matches with id, current_game, last_seq and current innings state. Seed demo. Store balls with primary key (match_id, seq), game number, innings, over number, batter, bowler, kind, total runs, batter runs, wicket and timestamp. Distinguish batter runs from team runs for top scorer. Add player IDs and dismissal metadata as needed. Run one simulator every 2.5 seconds and measure actual gaps. Lock the match row, increment last_seq, insert the delivery, update the snapshot and enqueue commentary in one transaction. Only publish after commit. Restart from storage. Loop by advancing current_game while keeping seq increasing. Test two loops and a process restart.

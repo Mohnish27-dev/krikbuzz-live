@@ -6,6 +6,14 @@ The API serves health, auth (`signup`/`login`), admin-guarded `/api/matches/:id/
 
 Use Node 22 LTS (`>=22.13.0`) or Node 24 LTS (see `.nvmrc` and the `engines` field in `package.json`). In the repository root run `npm ci`, `npm test`, then `npm run build`. Copy `.env.example` to `.env`, set `DATABASE_URL` and `JWT_SECRET` (plus optional `CORS_ORIGIN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME`), run `node --env-file=.env apps/api/src/migrate.js`, and start the single server with `node --env-file=.env apps/api/src/index.js` (visit http://localhost:3000/api/health or connect to `ws://localhost:3000/ws?matchId=demo&since=0`). Run all tests including live PostgreSQL tests with `node --env-file=.env --test apps/api/test/*.test.js`. Code quality checks: `npm run lint` and `npm run format:check`.
 
+## Day 2 engine and schema (local)
+
+Migration `003_cricket_engine.sql` adds the batting pair and next batter to each match snapshot. REST and WebSocket snapshots retain `batterIndex` as an alias for `strikerIndex`. For an innings already in progress, Day 1 recorded only the striker. The migration approximates the pair from the first two surviving players and the last delivery. It preserves the score, sequence and ball history.
+
+PostgreSQL records games completed after migration in `game_results`, keyed by match and game number. The final delivery, both team totals, winner, margin and outcome (runs, wickets or tie) remain linked by `final_seq`. Earlier completed games remain available through ball history.
+
+Run `node --test apps/api/test/engine.test.js` for the pure engine tests. The full PostgreSQL tests above apply migrations to the configured database. Use `TEST_DATABASE_URL` to target a separate test database.
+
 ## Live deployment (Azure for Students)
 
 - **URL:** `https://krikbuzz-live-27.indiasouthcentral.cloudapp.azure.com`
@@ -20,8 +28,10 @@ Use Node 22 LTS (`>=22.13.0`) or Node 24 LTS (see `.nvmrc` and the `engines` fie
 
 ### Redeploy on VM
 
+Stop the Day 1 simulator before migration 003 renames its batter column. If migration fails, resolve the error before starting the service.
+
 ```bash
-cd ~/krikbuzz-live && git pull && npm ci && npm run build && node --env-file=.env apps/api/src/migrate.js && sudo systemctl restart krikbuzz
+cd ~/krikbuzz-live && git pull && npm ci && npm run build && sudo systemctl stop krikbuzz && node --env-file=.env apps/api/src/migrate.js && sudo systemctl start krikbuzz
 ```
 
 View live logs: `sudo journalctl -u krikbuzz -f`
