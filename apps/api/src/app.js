@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
+import { SimulatorConflict } from './simulator.js';
 import {
   createAuthMiddleware,
   hashPassword,
@@ -20,6 +21,7 @@ import {
 
 export function createApp({
   store = null,
+  getSimulator = () => null,
   staticDir = null,
   jwtSecret = null,
   jwtExpiresInSeconds = 60 * 60 * 24 * 7,
@@ -136,12 +138,19 @@ export function createApp({
       if (!match) {
         throw new HttpError(404, 'Match not found');
       }
-      response.status(202).json({
-        status: 'authorized',
-        matchId: match.id,
-        requestedBy: request.user.id,
-        message: 'Simulation endpoint is protected for admins; trigger action will be wired next.',
-      });
+      const action = request.body === undefined ? 'status' : request.body?.action;
+      if (!['status', 'step', 'pause', 'resume', 'restart'].includes(action)) {
+        throw new HttpError(400, 'Expected action status, step, pause, resume or restart');
+      }
+      const simulator = getSimulator(match.id);
+      if (!simulator) throw new HttpError(503, 'No simulator configured for this match');
+      try {
+        const result = await simulator.control(action);
+        response.json({ action, requestedBy: request.user.id, ...result });
+      } catch (error) {
+        if (error instanceof SimulatorConflict) throw new HttpError(409, error.message);
+        throw error;
+      }
     },
   );
 

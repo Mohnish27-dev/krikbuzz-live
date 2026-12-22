@@ -6,6 +6,7 @@ import { hashPassword, signJwt, verifyJwt, verifyPassword } from '../src/auth.js
 import { DEMO_MATCH, createPool, runMigrations, seedAdminUser, seedDemoMatch } from '../src/db.js';
 import { validateEnv } from '../src/env.js';
 import { createPgStore } from '../src/store.js';
+import { startSimulator } from '../src/simulator.js';
 
 const TEST_JWT_SECRET = 'test-secret-key-that-is-at-least-32-bytes-long';
 
@@ -26,7 +27,9 @@ function createMemoryAuthAndMatchStore() {
         overs: '0.0',
         runRate: null,
         target: null,
-        batterIndex: 0,
+        strikerIndex: 0,
+        nonStrikerIndex: 1,
+        nextBatterIndex: 2,
         bowlerIndex: 0,
         updatedAt: new Date().toISOString(),
       },
@@ -241,9 +244,21 @@ test('signup ignores client role, rejects duplicates and invalid payloads, and l
   assert.equal(loginBody.user.role, 'fan');
 });
 
-test('POST /api/matches/:id/simulate enforces anonymous (401), fan (403), and admin (202/404)', async (t) => {
+test('POST /api/matches/:id/simulate restricts simulator controls to admins', async (t) => {
   const store = createMemoryAuthAndMatchStore();
-  const { baseUrl } = await startTestServer(t, { store, jwtSecret: TEST_JWT_SECRET });
+  const match = await store.getMatch('demo');
+  store.commitNextBall = async (id, build) => {
+    const { ball, nextMatch } = build(match);
+    Object.assign(match, nextMatch);
+    return { ball: { ...ball, seq: ++match.lastSeq }, match };
+  };
+  const simulator = startSimulator({ store, intervalMs: 60000 });
+  t.after(() => simulator.stop());
+  const { baseUrl } = await startTestServer(t, {
+    store,
+    jwtSecret: TEST_JWT_SECRET,
+    getSimulator: (id) => id === 'demo' && simulator,
+  });
 
   const adminHash = await hashPassword('AdminPass123!');
   await store.createUser({
@@ -292,10 +307,28 @@ test('POST /api/matches/:id/simulate enforces anonymous (401), fan (403), and ad
     method: 'POST',
     headers: { Authorization: `Bearer ${adminToken}` },
   });
-  assert.equal(adminRes.status, 202);
+  assert.equal(adminRes.status, 200);
   const body = await adminRes.json();
-  assert.equal(body.status, 'authorized');
+  assert.equal(body.state, 'running');
   assert.equal(body.matchId, 'demo');
+  async function control(action, expected = 200) {
+    const res = await fetch(`${baseUrl}/api/matches/demo/simulate`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    });
+    assert.equal(res.status, expected);
+    return res.json();
+  }
+  await control('reset', 400);
+  assert.equal((await control('pause')).state, 'paused');
+  const step = await control('step');
+  assert.equal(step.tick.seq, 1);
+  assert.equal((await control('status')).state, 'paused');
+  assert.equal((await control('resume')).state, 'running');
+  await control('pause');
+  assert.equal((await control('restart')).state, 'running');
+  assert.equal(match.lastSeq, 1);
 });
 
 test('Phase 1.2 middleware handles CORS, logging, malformed JSON, unknown API routes, and missing JWT secret', async (t) => {

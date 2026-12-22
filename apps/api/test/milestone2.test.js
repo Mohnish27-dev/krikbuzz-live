@@ -230,6 +230,61 @@ test('process restart resumes cleanly from persisted match state and seq', async
   assert.equal(matchAfter.lastSeq, 9);
 });
 
+test('pause, manual step and restart maintain one automatic timer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const store = createMemoryStore();
+  const sim = startSimulator({ store, intervalMs: 100 });
+  t.after(() => sim.stop());
+  async function advance(ms, expected) {
+    t.mock.timers.tick(ms);
+    await sim.control('status'); // Drain any queued timer tick.
+    assert.equal((await store.getMatch('demo')).lastSeq, expected);
+  }
+  await sim.control('pause');
+  await advance(500, 0);
+  await sim.step();
+  await advance(500, 1);
+  await sim.control('resume');
+  await advance(50, 1);
+  await sim.control('resume');
+  await advance(50, 2);
+  await advance(50, 2);
+  await sim.control('restart');
+  await advance(99, 2);
+  await advance(1, 3);
+  await sim.stop();
+  t.mock.timers.tick(500);
+  assert.equal((await store.getMatch('demo')).lastSeq, 3);
+});
+
+test('per-match guard stays active through shutdown and steps never overlap', async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  let started = 0;
+  const store = {
+    async commitNextBall() {
+      const seq = ++started;
+      await promise;
+      return { ball: { seq } };
+    },
+  };
+  const sim = startSimulator({ store });
+  assert.throws(() => startSimulator({ store }), /already started/);
+  const other = startSimulator({ store, matchId: 'other' });
+  await other.stop();
+  const first = sim.step();
+  const second = sim.step();
+  await new Promise((done) => setImmediate(done));
+  assert.equal(started, 1);
+  const stopping = sim.stop();
+  assert.throws(() => startSimulator({ store }), /already started/);
+  resolve();
+  assert.equal((await first).seq, 1);
+  assert.equal((await second).seq, 2);
+  await stopping;
+  await assert.rejects(sim.step(), /stopping/);
+  await startSimulator({ store }).stop();
+});
+
 test('simulator does not publish when transaction commit fails', async () => {
   const published = [];
   const failingStore = {
@@ -361,6 +416,42 @@ test('WebSocket replay race delivers exactly 43, 44, 45, 46 with no gaps or dupl
 const liveDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 
 test(
+  'PostgreSQL standby rejects steps and takes over when the owner releases its session',
+  { skip: !liveDbUrl, timeout: 10000 },
+  async () => {
+    const pool = createPool(liveDbUrl);
+    const store = createPgStore(pool);
+    const matchId = `standby-${Date.now()}`;
+    let owner;
+    let standby;
+    try {
+      await runMigrations(pool);
+      await seedDemoMatch(pool, { ...DEMO_MATCH, id: matchId });
+      owner = await store.tryAcquireSimulator(matchId, assert.fail);
+      const first = Promise.withResolvers();
+      standby = startSimulator({
+        store,
+        matchId,
+        intervalMs: 25,
+        logger: { error: first.reject },
+        onTick: first.resolve,
+      });
+      assert.equal((await standby.control('status')).state, 'standby');
+      await assert.rejects(standby.step(), /Another instance/);
+      assert.equal((await store.getMatch(matchId)).lastSeq, 0);
+      await owner.release();
+      assert.equal((await first.promise).seq, 1);
+      assert.equal((await standby.control('status')).state, 'running');
+    } finally {
+      await standby?.stop();
+      await owner?.release();
+      await pool.query('DELETE FROM matches WHERE id = $1', [matchId]);
+      await pool.end();
+    }
+  },
+);
+
+test(
   'PostgreSQL store migration, seed, locked commit, and snapshot replay',
   { skip: !liveDbUrl ? 'Set TEST_DATABASE_URL or DATABASE_URL to run live Postgres test' : false },
   async () => {
@@ -381,9 +472,18 @@ test(
         intervalMs: 60_000,
         pickOutcome: () => ({ kind: 'legal', totalRuns: 1, batterRuns: 1, wicket: false }),
       });
-      await sim.step();
-      await sim.step();
-      await sim.stop();
+      try {
+        assert.equal((await sim.control('pause')).state, 'paused');
+        const contender = createPgStore(pool);
+        assert.equal(await contender.tryAcquireSimulator(matchId, assert.fail), null);
+        await sim.step();
+        await sim.step();
+      } finally {
+        await sim.stop();
+      }
+      const takeover = await pgStore.tryAcquireSimulator(matchId, assert.fail);
+      assert.ok(takeover);
+      await takeover.release();
 
       const replay = await pgStore.getSnapshotAndBallsSince(matchId, 0);
       assert.equal(replay.highestSeq, 2);
@@ -439,6 +539,26 @@ test(
         },
       ]);
       assert.equal((await restarted.getMatch(matchId)).currentGame, 2);
+      const next = startSimulator({
+        store: restarted,
+        matchId,
+        intervalMs: 60000,
+        pickOutcome: () => ({ kind: 'legal', totalRuns: 1, batterRuns: 1, wicket: false }),
+      });
+      try {
+        for (let i = 13; i < 23; i++) await next.step();
+        const final = await next.step();
+        assert.equal(final.result.gameNumber, 2);
+        assert.equal(final.match.currentGame, 3);
+        assert.equal(final.match.lastSeq, 24);
+        const history = await pool.query(
+          'SELECT final_seq FROM game_results WHERE match_id=$1 ORDER BY game_number',
+          [matchId],
+        );
+        assert.deepEqual(history.rows, [{ final_seq: 12 }, { final_seq: 24 }]);
+      } finally {
+        await next.stop();
+      }
     } finally {
       await pool.query('DELETE FROM matches WHERE id = $1', [matchId]);
       await pool.end();

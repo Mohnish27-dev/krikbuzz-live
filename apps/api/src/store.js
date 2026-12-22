@@ -2,6 +2,58 @@ import { mapBallRow, mapMatchRow, mapUserRow } from './db.js';
 
 export function createPgStore(pool) {
   return {
+    // Session locks survive COMMIT. Use the owning connection for every delivery
+    // so a disconnected owner can never write through a different pool client.
+    async tryAcquireSimulator(matchId, onLost) {
+      const client = await pool.connect();
+      let closed = false;
+      function close(destroy) {
+        if (closed) return;
+        closed = true;
+        client.off('error', lost);
+        client.off('end', lost);
+        client.release(destroy);
+      }
+      function lost(error) {
+        if (closed) return;
+        close(true);
+        onLost(error ?? new Error('Simulator connection ended'));
+      }
+      client.on('error', lost);
+      client.on('end', lost);
+      try {
+        const lock = await client.query(
+          "SELECT pg_try_advisory_lock(hashtextextended('krikbuzz:simulator:' || $1::text, 0)) AS acquired",
+          [matchId],
+        );
+        if (!lock.rows[0].acquired) {
+          close(false);
+          return null;
+        }
+      } catch (error) {
+        close(true);
+        throw error;
+      }
+      return {
+        commitNextBall: (id, buildNext) => {
+          if (closed || id !== matchId) throw new Error('No simulator lock for this match');
+          return this.commitNextBall(id, buildNext, client);
+        },
+        async release() {
+          if (closed) return;
+          try {
+            await client.query(
+              "SELECT pg_advisory_unlock(hashtextextended('krikbuzz:simulator:' || $1::text, 0))",
+              [matchId],
+            );
+          } finally {
+            // Discard the session even if unlock failed.
+            close(true);
+          }
+        },
+      };
+    },
+
     async createUser({ email, passwordHash, name, role = 'fan' }) {
       const result = await pool.query(
         `INSERT INTO users (email, password_hash, name, role)
@@ -97,8 +149,8 @@ export function createPgStore(pool) {
 
     // Locks the match row, increments last_seq, inserts the delivery,
     // updates the match snapshot, and enqueues a commentary job in ONE transaction.
-    async commitNextBall(matchId, buildNext) {
-      const client = await pool.connect();
+    async commitNextBall(matchId, buildNext, owner = null) {
+      const client = owner ?? (await pool.connect());
       try {
         await client.query('BEGIN');
         const locked = await client.query('SELECT * FROM matches WHERE id = $1 FOR UPDATE', [
@@ -226,7 +278,7 @@ export function createPgStore(pool) {
         await client.query('ROLLBACK');
         throw error;
       } finally {
-        client.release();
+        if (!owner) client.release();
       }
     },
   };

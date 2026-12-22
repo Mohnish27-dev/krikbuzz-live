@@ -30,8 +30,10 @@ if (pool) {
   );
 }
 
+let simulator = null;
 const app = createApp({
   store,
+  getSimulator: (id) => (simulator?.matchId === id ? simulator : null),
   staticDir,
   jwtSecret: config.jwtSecret,
   jwtExpiresInSeconds: config.jwtExpiresInSeconds,
@@ -39,8 +41,6 @@ const app = createApp({
 });
 const server = http.createServer(app);
 const hub = store ? attachWebSocketHub(server, { store, path: '/ws' }) : null;
-
-let simulator = null;
 
 server.listen(config.port, () => {
   console.log(`Krikbuzz API listening on port ${config.port}`);
@@ -62,7 +62,7 @@ server.listen(config.port, () => {
 
 async function shutdown(signal) {
   console.log(`Received ${signal}; shutting down...`);
-  if (simulator) await simulator.stop();
+  if (simulator) await simulator.stop().catch(console.error);
   if (hub) await hub.close();
   await new Promise((resolve) => server.close(resolve));
   if (pool) await pool.end();

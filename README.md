@@ -14,6 +14,22 @@ PostgreSQL records games completed after migration in `game_results`, keyed by m
 
 Run `node --test apps/api/test/engine.test.js` for the pure engine tests. The full PostgreSQL tests above apply migrations to the configured database. Use `TEST_DATABASE_URL` to target a separate test database.
 
+## Phase 2.3 simulator controls (local)
+
+Send an admin bearer token and a JSON body such as `{"action":"pause"}` to `POST /api/matches/demo/simulate`. Successful requests return HTTP 200 with the action, match ID, requesting user ID, interval in milliseconds and local simulator state.
+
+| Action    | Effect                                                                                                                               |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `status`  | Reports `running`, `paused` or `standby`. An empty request body also checks status.                                                  |
+| `pause`   | Waits for pending deliveries, stops automatic ticks and keeps the match lock.                                                        |
+| `step`    | Commits one delivery and returns `tick` with the ball, updated match and any completed game result. A paused simulator stays paused. |
+| `resume`  | Enables automatic ticks. Repeated requests leave an active timer alone.                                                              |
+| `restart` | Starts a fresh timer from the saved score and sequence. Only a completed game advances the game number.                              |
+
+Invalid actions return 400. Missing or invalid credentials return 401, fans get 403, unknown matches get 404, and existing matches without a configured simulator get 503. The server starts a simulator for `demo` only.
+
+Each process allows one simulator per match ID. The owner holds one PostgreSQL session for the match and commits deliveries through that session. Use a direct or session-pooled database connection. Other instances retry the advisory lock every simulator interval and return 409 for changes while another instance owns the match. Pause state is local and lasts only for the owning process and connection. Route controls and live WebSockets to the owner because WebSocket broadcasts are local to that process.
+
 ## Live deployment (Azure for Students)
 
 - **URL:** `https://krikbuzz-live-27.indiasouthcentral.cloudapp.azure.com`
@@ -93,7 +109,7 @@ ChatGPT assisted with starter configuration, the health route, scoring helper, t
   - Phase 1.2 HTTP helpers: `apps/api/src/http.js` (`HttpError`, request logger, CORS middleware, centralized error handler for JSON/unique/HTTP errors, query & signup/login payload validation).
   - Authentication module (zero extra runtime dependencies using Node `crypto`): `apps/api/src/auth.js` (`scrypt` salted password hashing with `timingSafeEqual`, HS256 JWT sign/verify, Bearer token extraction, auth middleware, `requireRole`).
   - Store/DB updates: `createUser`, `findUserByEmail`, `findUserById` in `apps/api/src/store.js`, plus `mapUserRow` and env-driven `seedAdminUser` in `apps/api/src/db.js` / `apps/api/src/migrate.js`.
-  - API routes in `apps/api/src/app.js`: `POST /api/auth/signup` (always creates `fan`, ignoring client `role`), `POST /api/auth/login`, and admin-guarded `POST /api/matches/:id/simulate` (returns `401` anonymous, `403` fan, `404` unknown match, `202` authorized admin stub).
+  - API routes in `apps/api/src/app.js`: `POST /api/auth/signup` (always creates `fan`, ignoring client `role`), `POST /api/auth/login`, and admin-guarded `POST /api/matches/:id/simulate` (returns `401` anonymous, `403` fan, `404` unknown match, `200` completed admin action).
   - ESLint 10 flat config (`eslint.config.js`), Prettier config (`.prettierrc.json`, `.prettierignore`), and `lint` / `format` / `format:check` scripts in root `package.json`.
   - Tests: `apps/api/test/day1.test.js` covering env validation, password hashing, JWT checks, signup/login flows, role guards, middleware, and optional live PostgreSQL `users` test.
 - **Note:** Kept raw `pg` + SQL migrations (Drizzle ORM skipped per decision). Add `JWT_SECRET` (at least 16 chars; 32+ recommended) to your local `.env` before calling auth endpoints.
@@ -105,7 +121,7 @@ ChatGPT assisted with starter configuration, the health route, scoring helper, t
 - **Hosting decision:** Switched from Oracle Cloud Always Free (card verification required) to **Azure for Students** (`$100` credit, no credit card required). Deployed `Standard_B2ts_v2` in `indiasouthcentral` (allowed by the student subscription's region policy).
 - **Configured:** 2 GB swap file, Node.js `v22.24.0`, PostgreSQL `16.16` (localhost only), production `.env` (`chmod 600`), database migrations + `demo` seed, `systemd` unit (`krikbuzz.service`), and Caddy `v2.11.9` automatic HTTPS/WSS proxy on `krikbuzz-live-27.indiasouthcentral.cloudapp.azure.com`.
 - **Verified:** Repo made public on GitHub; public `GET /api/health` returned `{"status":"ok"}` over HTTPS; simulator running continuously (`commit=5ms`, `gap=2508ms` observed).
-- **Current status:** Day 1 complete and live (Phases 1.1, 1.2, 1.4, 1.5, plus core real-time simulator and `/ws` replay). Remaining ahead: React live UI, simulator trigger wiring on `POST /api/matches/:id/simulate`, predictions, leaderboard, chat, AI commentary worker, `/ask`, and remaining feature tables.
+- **Current status:** Day 1 complete and live (Phases 1.1, 1.2, 1.4, 1.5, plus core real-time simulator and `/ws` replay). Remaining ahead: React live UI, predictions, leaderboard, chat, AI commentary worker, `/ask`, and remaining feature tables.
 - **AI usage:** Antigravity assisted with hosting comparison, Azure VM & region policy troubleshooting, deployment commands, and documentation updates.
 
 ## Phase 2.2 scorecard
