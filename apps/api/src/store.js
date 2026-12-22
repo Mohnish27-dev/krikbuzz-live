@@ -1,6 +1,70 @@
 import { mapBallRow, mapMatchRow, mapUserRow } from './db.js';
 
+function mapResultRow(row) {
+  if (!row) return null;
+  return {
+    matchId: row.match_id,
+    gameNumber: row.game_number,
+    finalSeq: row.final_seq,
+    firstTeam: row.first_team,
+    firstRuns: row.first_runs,
+    secondTeam: row.second_team,
+    secondRuns: row.second_runs,
+    winner: row.winner,
+    outcome: row.outcome,
+    margin: row.margin,
+  };
+}
+
+// One statement keeps the summary consistent without fetching full histories.
+const summarySql = `SELECT m.*,
+  ARRAY(SELECT json_build_object('seq', b.seq, 'kind', b.kind, 'totalRuns', b.total_runs, 'wicket', b.wicket)
+        FROM balls b WHERE b.match_id = m.id AND b.game_number = m.current_game
+          AND b.innings = m.current_innings ORDER BY b.seq DESC LIMIT 6) AS recent,
+  (SELECT row_to_json(r) FROM game_results r WHERE r.match_id = m.id
+   ORDER BY r.game_number DESC LIMIT 1) AS latest
+  FROM matches m`;
+
+function mapSummaryRow(row) {
+  if (!row) return null;
+  return {
+    ...mapMatchRow(row),
+    recentBalls: row.recent.reverse(),
+    lastResult: mapResultRow(row.latest),
+  };
+}
+
 export function createPgStore(pool) {
+  async function readSnapshot(matchId, read) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      const { rows } = await client.query('SELECT * FROM matches WHERE id = $1', [matchId]);
+      const match = mapMatchRow(rows[0]);
+      const snapshot = match ? await read(client, match) : null;
+      await client.query('COMMIT');
+      return snapshot;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // REST and WebSocket replay share the same committed high-water mark.
+  function getSnapshotAndBallsSince(matchId, since = 0) {
+    return readSnapshot(matchId, async (client, match) => {
+      // A safe JS integer can exceed the range of PostgreSQL's integer seq.
+      if (since >= match.lastSeq) return { match, highestSeq: match.lastSeq, balls: [] };
+      const { rows } = await client.query(
+        `SELECT * FROM balls WHERE match_id = $1 AND seq > $2 AND seq <= $3 ORDER BY seq ASC`,
+        [matchId, since, match.lastSeq],
+      );
+      return { match, highestSeq: match.lastSeq, balls: rows.map(mapBallRow) };
+    });
+  }
+
   return {
     // Session locks survive COMMIT. Use the owning connection for every delivery
     // so a disconnected owner can never write through a different pool client.
@@ -90,61 +154,39 @@ export function createPgStore(pool) {
     },
 
     async listMatches() {
-      const result = await pool.query('SELECT * FROM matches ORDER BY id ASC');
-      return result.rows.map(mapMatchRow);
+      const result = await pool.query(summarySql + ' ORDER BY m.id ASC');
+      return result.rows.map(mapSummaryRow);
     },
 
     async getMatch(matchId) {
-      const result = await pool.query('SELECT * FROM matches WHERE id = $1', [matchId]);
-      return mapMatchRow(result.rows[0]);
+      const result = await pool.query(summarySql + ' WHERE m.id = $1', [matchId]);
+      return mapSummaryRow(result.rows[0]);
     },
 
     async getBallsSince(matchId, since = 0) {
-      const matchResult = await pool.query('SELECT last_seq FROM matches WHERE id = $1', [matchId]);
-      if (matchResult.rowCount === 0) return null;
-
-      const ballsResult = await pool.query(
-        `SELECT * FROM balls
-         WHERE match_id = $1 AND seq > $2
-         ORDER BY seq ASC`,
-        [matchId, since],
-      );
-      return {
-        highestSeq: matchResult.rows[0].last_seq,
-        balls: ballsResult.rows.map(mapBallRow),
-      };
+      const snapshot = await getSnapshotAndBallsSince(matchId, since);
+      if (!snapshot) return null;
+      return { highestSeq: snapshot.highestSeq, balls: snapshot.balls };
     },
 
-    // Reads the committed snapshot and all deliveries in (since, H] consistently
-    // so WebSocket replay never drops or duplicates boundary events.
-    async getSnapshotAndBallsSince(matchId, since = 0) {
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
-        const matchResult = await client.query('SELECT * FROM matches WHERE id = $1', [matchId]);
-        if (matchResult.rowCount === 0) {
-          await client.query('COMMIT');
-          return null;
-        }
-        const match = mapMatchRow(matchResult.rows[0]);
-        const ballsResult = await client.query(
-          `SELECT * FROM balls
-           WHERE match_id = $1 AND seq > $2 AND seq <= $3
-           ORDER BY seq ASC`,
-          [matchId, since, match.lastSeq],
+    getSnapshotAndBallsSince,
+
+    getScorecardSnapshot(matchId) {
+      return readSnapshot(matchId, async (client, match) => {
+        const balls = await client.query(
+          `SELECT * FROM balls WHERE match_id = $1 AND game_number = $2 ORDER BY seq ASC`,
+          [matchId, match.currentGame],
         );
-        await client.query('COMMIT');
+        const results = await client.query(
+          `SELECT * FROM game_results WHERE match_id = $1 ORDER BY game_number DESC LIMIT 5`,
+          [matchId],
+        );
         return {
           match,
-          highestSeq: match.lastSeq,
-          balls: ballsResult.rows.map(mapBallRow),
+          gameBalls: balls.rows.map(mapBallRow),
+          recentResults: results.rows.map(mapResultRow),
         };
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw error;
-      } finally {
-        client.release();
-      }
+      });
     },
 
     // Locks the match row, increments last_seq, inserts the delivery,

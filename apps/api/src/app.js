@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
+import { matchScorecard, matchSummary } from './scorecard.js';
 import { SimulatorConflict } from './simulator.js';
 import {
   createAuthMiddleware,
@@ -106,7 +107,7 @@ export function createApp({
   application.get('/api/matches', async (request, response) => {
     requireStore();
     const matches = await store.listMatches();
-    response.json({ matches });
+    response.json({ matches: matches.map(matchSummary) });
   });
 
   application.get('/api/matches/:id', async (request, response) => {
@@ -115,7 +116,14 @@ export function createApp({
     if (!match) {
       throw new HttpError(404, 'Match not found');
     }
-    response.json({ match });
+    response.json({ match: matchSummary(match) });
+  });
+
+  application.get('/api/matches/:id/scorecard', async (request, response) => {
+    requireStore();
+    const snapshot = await store.getScorecardSnapshot(request.params.id);
+    if (!snapshot) throw new HttpError(404, 'Match not found');
+    response.json({ scorecard: matchScorecard(snapshot) });
   });
 
   application.get('/api/matches/:id/balls', async (request, response) => {

@@ -50,11 +50,22 @@ function createMemoryStore(initialMatch = { ...DEMO_MATCH }) {
     ballsByMatch,
     jobsByMatch,
     async listMatches() {
-      return [...matches.values()].map((m) => ({ ...m }));
+      return Promise.all([...matches.keys()].map((id) => this.getMatch(id)));
     },
     async getMatch(matchId) {
       const m = matches.get(matchId);
-      return m ? { ...m } : null;
+      if (!m) return null;
+      const recentBalls = ballsByMatch
+        .get(matchId)
+        .filter((b) => b.gameNumber === m.currentGame && b.innings === m.currentInnings)
+        .slice(-6)
+        .map(({ seq, kind, totalRuns, wicket }) => ({ seq, kind, totalRuns, wicket }));
+      return { ...m, recentBalls };
+    },
+    async getScorecardSnapshot(matchId) {
+      const match = matches.get(matchId);
+      if (!match) return null;
+      return { match, gameBalls: ballsByMatch.get(matchId), recentResults: [] };
     },
     async getBallsSince(matchId, since = 0) {
       const m = matches.get(matchId);
@@ -304,6 +315,55 @@ test('simulator does not publish when transaction commit fails', async () => {
   assert.equal(published.length, 0);
 });
 
+test('scorecard exposes both innings, active players, extras and dismissals', async (t) => {
+  const store = createMemoryStore({ ...DEMO_MATCH, oversPerInnings: 1 });
+  const server = createApp({ store, logger: null }).listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const base = 'http://127.0.0.1:' + server.address().port + '/api/matches/';
+  const read = async () => {
+    const res = await fetch(base + 'demo/scorecard');
+    assert.equal(res.status, 200);
+    return (await res.json()).scorecard;
+  };
+  assert.equal((await fetch(base + 'missing/scorecard')).status, 404);
+  assert.equal((await fetch(base + 'missing')).status, 404);
+  const empty = await read();
+  assert.equal(empty.previousInnings, null);
+  assert.equal(empty.lastResult, null);
+  assert.deepEqual(empty.recentResults, []);
+  assert.equal(empty.batters.length, 2);
+  for (const runs of [4, 1, 0, 0, 1, 0, 'W', 'Wd', 1]) {
+    const outcome = {
+      kind: runs === 'Wd' ? 'wide' : 'legal',
+      wicket: runs === 'W',
+      totalRuns: runs === 'Wd' ? 1 : Number(runs) || 0,
+      batterRuns: Number(runs) || 0,
+    };
+    await store.commitNextBall('demo', (m) =>
+      computeNextDelivery(m, { pickOutcome: () => outcome }),
+    );
+  }
+  const card = await read();
+  assert.equal(card.lastSeq, 9);
+  assert.equal(card.battingTeam, DEMO_MATCH.teamBowling);
+  assert.equal(card.previousInnings.battingTeam, card.bowlingTeam);
+  assert.equal(card.previousInnings.boundaries.fours, 1);
+  assert.equal(card.previousInnings.bowlers[0].overs, '1.0');
+  assert.ok(card.previousInnings.batters.every((b) => !b.isStriker && !b.isNonStriker));
+  assert.deepEqual(card.recentSix, ['W', 'Wd', '1']);
+  assert.equal(card.fallOfWickets[0].seq, 7);
+  assert.equal(card.extras.wides, 1);
+  assert.equal(card.bowlers[0].id, card.bowler.id);
+  assert.equal(card.batters.find((b) => b.isStriker).id, card.striker.id);
+  assert.equal(card.batters.find((b) => b.isNonStriker).id, card.nonStriker.id);
+  const { match } = await (await fetch(base + 'demo')).json();
+  assert.deepEqual(match.recentSix, card.recentSix);
+  assert.equal(match.remainingBalls, 4);
+  assert.equal(match.requiredRunRate, 7.5);
+  assert.deepEqual(match.striker, card.striker);
+});
+
 test('GET /api/matches and GET /api/matches/:id/balls?since=N follow the contract', async (t) => {
   const store = createMemoryStore({ ...DEMO_MATCH, oversPerInnings: 2 });
   for (let i = 0; i < 5; i += 1) {
@@ -333,8 +393,10 @@ test('GET /api/matches and GET /api/matches/:id/balls?since=N follow the contrac
     [3, 4, 5],
   );
 
-  const badSince = await fetch(`${baseUrl}/api/matches/demo/balls?since=-1`);
-  assert.equal(badSince.status, 400);
+  for (const value of ['-1', '1.5', '1&since=2', '9007199254740992', 'abc']) {
+    const badSince = await fetch(baseUrl + '/api/matches/demo/balls?since=' + value);
+    assert.equal(badSince.status, 400);
+  }
 
   const missingMatch = await fetch(`${baseUrl}/api/matches/unknown/balls?since=0`);
   assert.equal(missingMatch.status, 404);
@@ -508,6 +570,14 @@ test(
         });
       for (let i = 2; i < 11; i++) await restarted.commitNextBall(matchId, single);
       const before = await restarted.getMatch(matchId);
+      assert.deepEqual(
+        before.recentBalls.map((b) => b.seq),
+        [7, 8, 9, 10, 11],
+      );
+      assert.equal(before.lastResult, null);
+      assert.equal((await restarted.getScorecardSnapshot(matchId)).gameBalls.length, 11);
+      assert.equal(await restarted.getScorecardSnapshot('missing-' + matchId), null);
+      assert.deepEqual((await restarted.getBallsSince(matchId, Number.MAX_SAFE_INTEGER)).balls, []);
       assert.equal(before.strikerIndex, 1);
       assert.equal(before.nonStrikerIndex, 0);
       assert.equal(before.nextBatterIndex, 2);
@@ -521,7 +591,24 @@ test(
       );
       assert.deepEqual(await restarted.getMatch(matchId), before);
       assert.deepEqual((await restarted.getBallsSince(matchId, 11)).balls, []);
-      await restarted.commitNextBall(matchId, single);
+      // Commit the tying ball on a second connection after the reader sees game 1.
+      const concurrentReader = createPgStore({
+        async connect() {
+          const client = await pool.connect();
+          return {
+            async query(sql, params) {
+              const response = await client.query(sql, params);
+              if (sql.includes('FROM matches')) await restarted.commitNextBall(matchId, single);
+              return response;
+            },
+            release: () => client.release(),
+          };
+        },
+      });
+      const during = await concurrentReader.getScorecardSnapshot(matchId);
+      assert.equal(during.match.lastSeq, 11);
+      assert.equal(during.gameBalls.length, 11);
+      assert.deepEqual(during.recentResults, []);
       await restarted.commitNextBall(matchId, single);
       const results = await pool.query(
         'SELECT game_number, final_seq, outcome, margin, winner, first_runs, second_runs FROM game_results WHERE match_id=$1',
@@ -551,6 +638,20 @@ test(
         assert.equal(final.result.gameNumber, 2);
         assert.equal(final.match.currentGame, 3);
         assert.equal(final.match.lastSeq, 24);
+        const snapshot = await restarted.getScorecardSnapshot(matchId);
+        assert.deepEqual(snapshot.gameBalls, []);
+        assert.deepEqual(
+          snapshot.recentResults.map((r) => r.finalSeq),
+          [24, 12],
+        );
+        const summary = await restarted.getMatch(matchId);
+        assert.deepEqual(
+          summary,
+          (await restarted.listMatches()).find((m) => m.id === matchId),
+        );
+        assert.deepEqual(summary.recentBalls, []);
+        assert.deepEqual(summary.lastResult, snapshot.recentResults[0]);
+        assert.equal(summary.lastResult.outcome, 'tie');
         const history = await pool.query(
           'SELECT final_seq FROM game_results WHERE match_id=$1 ORDER BY game_number',
           [matchId],

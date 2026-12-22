@@ -1,7 +1,7 @@
-import { getRoster } from './engine.js';
+import { activePlayers, getRoster } from './engine.js';
 import { formatOvers, runsPerOver, scoreInnings } from './score.js';
 
-function token(ball) {
+function deliveryToken(ball) {
   if (ball.wicket) return 'W';
   if (ball.kind === 'legal') return String(ball.totalRuns);
   const label = ball.kind === 'wide' ? 'Wd' : 'Nb';
@@ -14,10 +14,30 @@ function requiredRate(target, runs, remainingBalls) {
   return runsPerOver(target - runs, remainingBalls);
 }
 
-function inningsCard(match, innings, balls) {
-  const score = scoreInnings(balls);
+function chaseStats(match, innings, score) {
   const remainingBalls = Math.max(0, match.oversPerInnings * 6 - score.legalBalls);
   const target = innings === 2 ? match.target : null;
+  return {
+    target,
+    remainingBalls,
+    requiredRunRate: requiredRate(target, score.runs, remainingBalls),
+  };
+}
+
+export function matchSummary(match) {
+  const recentBalls = match.recentBalls ?? [];
+  return {
+    ...match,
+    ...chaseStats(match, match.currentInnings, match),
+    ...activePlayers(match),
+    recentBalls,
+    recentSix: recentBalls.map(deliveryToken),
+    lastResult: match.lastResult ?? null,
+  };
+}
+
+function inningsCard(match, innings, balls) {
+  const score = scoreInnings(balls);
   const batters = new Map();
   const bowlers = new Map();
   const boundaries = { fours: 0, sixes: 0, total: 0 };
@@ -138,9 +158,7 @@ function inningsCard(match, innings, balls) {
   return {
     innings,
     ...score,
-    target,
-    remainingBalls,
-    requiredRunRate: requiredRate(target, score.runs, remainingBalls),
+    ...chaseStats(match, innings, score),
     batters: Array.from(batters.values(), (batter) => ({
       ...batter,
       strikeRate: batter.balls ? (batter.runs * 100) / batter.balls : null,
@@ -154,7 +172,34 @@ function inningsCard(match, innings, balls) {
     boundaries,
     extras,
     fallOfWickets,
-    recentSix: balls.slice(-6).map(token),
+    recentSix: balls.slice(-6).map(deliveryToken),
+  };
+}
+
+export function matchScorecard({ match, gameBalls, recentResults }) {
+  const players = activePlayers(match);
+  const card = computeScorecard(match, gameBalls);
+  function withTeams(innings, current) {
+    return {
+      ...innings,
+      battingTeam: current ? match.teamBatting : match.teamBowling,
+      bowlingTeam: current ? match.teamBowling : match.teamBatting,
+      batters: innings.batters.map((batter) => ({
+        ...batter,
+        isStriker: current && batter.id === players.striker.id,
+        isNonStriker: current && batter.id === players.nonStriker.id,
+      })),
+    };
+  }
+  return {
+    matchId: match.id,
+    currentGame: match.currentGame,
+    lastSeq: match.lastSeq,
+    ...players,
+    ...withTeams(card, true),
+    previousInnings: card.previousInnings && withTeams(card.previousInnings, false),
+    lastResult: recentResults[0] ?? null,
+    recentResults,
   };
 }
 

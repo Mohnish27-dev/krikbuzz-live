@@ -134,3 +134,20 @@ The top level describes the current innings. During a chase, `previousInnings` h
 - `batters` count no-balls faced and exclude wides. `bowlers` count legal balls for overs and economy. Rates with a zero denominator are null.
 - `partnership` includes extras and counts legal balls since the last wicket. `boundaries` count fours and sixes off the bat. `extras.other` records legal-ball extras separately from bowler runs.
 - `remainingBalls` is clamped to zero. `fallOfWickets` and `recentSix` are in chronological order. The latter includes illegal deliveries.
+
+## Phase 2.4 match APIs
+
+All four GET routes are public. A missing match returns 404. An unconfigured database returns 503.
+
+| Route                            | Response                                                                                                                                                                              |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/matches`                   | `{ matches }` lists summaries by ID, including the seeded `demo` match.                                                                                                               |
+| `/api/matches/:id`               | `{ match }` contains the same summary for one match.                                                                                                                                  |
+| `/api/matches/:id/balls?since=N` | `{ balls }` contains every delivery with `seq > N` in ascending order across games. Omitted or empty `since` defaults to zero. Invalid, repeated or unsafe integer values return 400. |
+| `/api/matches/:id/scorecard`     | `{ scorecard }` contains the Phase 2.2 statistics above, plus `matchId`, `currentGame`, `lastSeq`, active players and results.                                                        |
+
+Summaries include `remainingBalls`, `requiredRunRate`, `striker`, `nonStriker`, `bowler` and `lastResult`. Each player has an ID and name. `recentBalls` holds up to six current-innings deliveries in chronological order with `seq`, `kind`, `totalRuns` and `wicket`. `recentSix` displays the same deliveries as tokens such as `4`, `W` or `Wd`.
+
+The scorecard reads the match, current game deliveries and results in one read-only `REPEATABLE READ` transaction. Each innings lists `battingTeam` and `bowlingTeam`. Batter rows include `isStriker` and `isNonStriker`, both false for the previous innings. During the first innings, `previousInnings` is null.
+
+When a game ends, the simulator immediately starts the next one. The scorecard keeps up to five completed games in `recentResults`, newest first. `lastResult` is the newest entry or null before the first recorded finish. Each result includes the game number, final sequence, both teams and totals, winner, outcome and margin. A tie has a null winner and zero margin.

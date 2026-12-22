@@ -41,6 +41,18 @@ export function getRoster(teamName, fallbackPrefix) {
   }));
 }
 
+export function activePlayers(match) {
+  const batting = getRoster(match.teamBatting, 'bat');
+  const bowling = getRoster(match.teamBowling, 'bowl');
+  // Rotate through the last five players in the bowling roster.
+  const slot = bowling.length - 1 - (match.bowlerIndex % Math.min(5, bowling.length));
+  return {
+    striker: batting[match.strikerIndex],
+    nonStriker: batting[match.nonStrikerIndex],
+    bowler: bowling[slot],
+  };
+}
+
 function gameResult(match, runs, wickets) {
   const firstRuns = match.target - 1;
   const chased = runs > firstRuns;
@@ -115,14 +127,7 @@ export function applyDelivery(match, outcome) {
   ) {
     throw new TypeError('Invalid innings state');
   }
-  const battingRoster = getRoster(match.teamBatting, 'bat');
-  const bowlingRoster = getRoster(match.teamBowling, 'bowl');
-
-  const batter = battingRoster[strikerIndex];
-  // Bowlers come from the tail of the bowling roster so openers aren't bowling.
-  const bowlerSlot =
-    bowlingRoster.length - 1 - (match.bowlerIndex % Math.min(5, bowlingRoster.length));
-  const bowler = bowlingRoster[bowlerSlot];
+  const { striker: batter, bowler } = activePlayers(match);
 
   const overNumber = Math.floor(match.legalBalls / 6) + 1;
 
@@ -158,7 +163,8 @@ export function applyDelivery(match, outcome) {
   }
 
   if (ball.wicket) {
-    if (nextBatterIndex >= battingRoster.length) throw new RangeError('No batter available');
+    if (nextBatterIndex >= getRoster(match.teamBatting, 'bat').length)
+      throw new RangeError('No batter available');
     strikerIndex = nextBatterIndex;
     nextBatterIndex += 1;
     while (legacyDismissals.includes(nextBatterIndex)) nextBatterIndex++;
