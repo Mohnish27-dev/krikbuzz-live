@@ -71,7 +71,9 @@ export function createStore(matchIds = ['demo']) {
 }
 
 export async function startServer(t, { store = createStore(), staticDir = null, ...options } = {}) {
-  const server = http.createServer(createApp({ store, staticDir, logger: null }));
+  const server = http.createServer(
+    createApp({ store, staticDir, jwtSecret: 'evals-only-secret', logger: null }),
+  );
   const hub = attachWebSocketHub(server, { store, logger: { error() {} }, ...options });
   const clients = [];
   t.after(async () => {

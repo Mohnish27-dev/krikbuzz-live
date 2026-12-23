@@ -33,15 +33,15 @@ Reconnect → read last sequence → buffer live deliveries → fetch missed rec
 
 ## Phase 3.3: Prediction engine
 
-- [ ] Three prediction buckets
-- [ ] Next-over prediction window
-- [ ] Server-side locking
-- [ ] One prediction per fan per over
-- [ ] Database uniqueness constraint
-- [ ] Concurrent request protection
-- [ ] Over completion detection
-- [ ] Automatic points calculation
-- [ ] Prevention of double scoring
+- [x] Three prediction buckets
+- [x] Next-over prediction window
+- [x] Server-side locking
+- [x] One prediction per fan per over
+- [x] Database uniqueness constraint
+- [x] Concurrent request protection
+- [x] Over completion detection
+- [x] Automatic points calculation
+- [x] Prevention of double scoring
 
 ## Phase 3.4: Live leaderboard
 

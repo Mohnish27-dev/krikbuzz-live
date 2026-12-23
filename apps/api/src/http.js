@@ -1,3 +1,6 @@
+import { STATUS_CODES } from 'node:http';
+import { BUCKETS } from './predictions.js';
+
 export class HttpError extends Error {
   constructor(status, message, details = undefined) {
     super(message);
@@ -83,6 +86,13 @@ export function createErrorHandler(logger = console) {
       return;
     }
 
+    // Express and its parsers mark a bad request with a 4xx status. Their message can
+    // repeat request data, so answer with the standard name of the status instead.
+    if (Number.isInteger(error?.status) && error.status >= 400 && error.status < 500) {
+      response.status(error.status).json({ error: STATUS_CODES[error.status] ?? 'Bad Request' });
+      return;
+    }
+
     logger?.error?.('Unhandled API error:', error);
     response.status(500).json({ error: 'Internal server error' });
   };
@@ -130,6 +140,29 @@ export function validateSignupInput(body) {
 
   // Intentionally ignore any client-supplied role; signup always creates a fan.
   return { email, password, name };
+}
+
+export function validatePredictionInput(body, oversPerInnings) {
+  const details = {};
+  const source = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+  const { innings, over, bucket } = source;
+
+  if (innings !== 1 && innings !== 2) {
+    details.innings = 'Innings must be 1 or 2';
+  }
+  if (!Number.isInteger(over) || over < 1 || over > oversPerInnings) {
+    details.over = `Over must be a whole number from 1 to ${oversPerInnings}`;
+  }
+  if (!BUCKETS.includes(bucket)) {
+    details.bucket = `Bucket must be one of ${BUCKETS.join(', ')}`;
+  }
+
+  if (Object.keys(details).length > 0) {
+    throw new HttpError(400, 'Invalid prediction payload', details);
+  }
+
+  // The game number is the server's, so any sent by the client is dropped here.
+  return { innings, over, bucket };
 }
 
 export function validateLoginInput(body) {

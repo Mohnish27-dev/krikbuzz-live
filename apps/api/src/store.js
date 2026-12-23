@@ -1,4 +1,5 @@
-import { mapBallRow, mapMatchRow, mapUserRow } from './db.js';
+import { mapBallRow, mapMatchRow, mapPredictionRow, mapUserRow } from './db.js';
+import { BUCKETS, openOver, pointsFor, rejectionFor } from './predictions.js';
 
 function mapResultRow(row) {
   if (!row) return null;
@@ -32,6 +33,73 @@ function mapSummaryRow(row) {
     recentBalls: row.recent.reverse(),
     lastResult: mapResultRow(row.latest),
   };
+}
+
+// Runs inside the ball's transaction, so a crash can neither skip nor repeat it.
+async function settlePredictions(client, before, ball, nextMatch) {
+  const overComplete = ball.kind === 'legal' && (before.legalBalls + 1) % 6 === 0;
+  const inningsEnded = nextMatch.currentInnings !== before.currentInnings;
+  // Most balls settle nothing and add no query.
+  if (!overComplete && !inningsEnded) return;
+  const over = [before.id, ball.gameNumber, ball.innings, ball.overNumber];
+
+  if (overComplete) {
+    const { rows } = await client.query(
+      `SELECT SUM(total_runs)::int AS runs FROM balls
+       WHERE match_id = $1 AND game_number = $2 AND innings = $3 AND over_number = $4`,
+      over,
+    );
+    // What each bucket earns, in BUCKETS order, so the rule lives only in JavaScript.
+    const points = BUCKETS.map((bucket) => pointsFor(bucket, rows[0].runs));
+    await client.query(
+      `UPDATE predictions SET status = 'scored', scored_at = NOW(),
+         points = CASE bucket WHEN '0-5' THEN $5::int WHEN '6-10' THEN $6::int ELSE $7::int END
+       WHERE match_id = $1 AND game_number = $2 AND innings = $3 AND over_number = $4
+         AND status = 'pending'`,
+      [...over, ...points],
+    );
+  }
+
+  // What is still pending from this over onwards will never be completed.
+  if (inningsEnded) {
+    await client.query(
+      `UPDATE predictions SET status = 'void'
+       WHERE match_id = $1 AND game_number = $2 AND innings = $3 AND over_number >= $4
+         AND status = 'pending'`,
+      over,
+    );
+  }
+}
+
+async function insertPrediction(client, { userId, matchId, innings, over, bucket }) {
+  // Holds off deletion of the user, and is taken before the match lock to keep that lock short.
+  const user = await client.query('SELECT 1 FROM users WHERE id = $1 FOR KEY SHARE', [userId]);
+  if (user.rowCount === 0) return { rejected: 'no-user' };
+
+  // The same lock as commitNextBall: this prediction and a ball happen one after the other.
+  const locked = await client.query('SELECT * FROM matches WHERE id = $1 FOR UPDATE', [matchId]);
+  if (locked.rowCount === 0) throw new Error(`Match not found: ${matchId}`);
+  const match = mapMatchRow(locked.rows[0]);
+
+  // A separate statement, so it sees a ball committed while we waited for the lock.
+  // A wide or no-ball starts the over without changing legal_balls.
+  const started = await client.query(
+    `SELECT 1 FROM balls
+     WHERE match_id = $1 AND game_number = $2 AND innings = $3 AND over_number = $4 LIMIT 1`,
+    [matchId, match.currentGame, match.currentInnings, Math.floor(match.legalBalls / 6) + 1],
+  );
+  const rejected = rejectionFor({ innings, over }, openOver(match, started.rowCount > 0));
+  if (rejected) return { rejected };
+
+  const inserted = await client.query(
+    `INSERT INTO predictions (user_id, match_id, game_number, innings, over_number, bucket)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     ON CONFLICT DO NOTHING
+     RETURNING *`,
+    [userId, matchId, match.currentGame, innings, over, bucket],
+  );
+  if (inserted.rowCount === 0) return { rejected: 'duplicate' };
+  return { prediction: mapPredictionRow(inserted.rows[0]) };
 }
 
 export function createPgStore(pool) {
@@ -189,8 +257,24 @@ export function createPgStore(pool) {
       });
     },
 
-    // Locks the match row, increments last_seq, inserts the delivery,
-    // updates the match snapshot, and enqueues a commentary job in ONE transaction.
+    // Returns { prediction } or { rejected: reason }.
+    async createPrediction(input) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const outcome = await insertPrediction(client, input);
+        await client.query('COMMIT');
+        return outcome;
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    // Locks the match row, increments last_seq, inserts the delivery, settles
+    // predictions, updates the match snapshot, and enqueues a commentary job in ONE transaction.
     async commitNextBall(matchId, buildNext, owner = null) {
       const client = owner ?? (await pool.connect());
       try {
@@ -236,6 +320,8 @@ export function createPgStore(pool) {
             ball.dismissedBatterId ?? null,
           ],
         );
+
+        await settlePredictions(client, currentMatch, ball, nextMatch);
 
         if (nextMatch.currentGame !== currentMatch.currentGame) {
           if (

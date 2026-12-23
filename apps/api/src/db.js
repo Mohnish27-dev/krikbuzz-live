@@ -24,6 +24,8 @@ export async function runMigrations(pool) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // Two servers starting together take turns; the lock ends with the transaction.
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('krikbuzz:migrations', 0))");
     await client.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         filename TEXT PRIMARY KEY,
@@ -132,6 +134,20 @@ export function mapUserRow(row) {
     email: row.email,
     name: row.name,
     role: row.role,
+    createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
+  };
+}
+
+export function mapPredictionRow(row) {
+  if (!row) return null;
+  return {
+    matchId: row.match_id,
+    game: row.game_number,
+    innings: row.innings,
+    over: row.over_number,
+    bucket: row.bucket,
+    status: row.status,
+    points: row.points,
     createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
   };
 }

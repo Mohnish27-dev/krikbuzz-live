@@ -17,8 +17,16 @@ import {
   createRequestLogger,
   parseNonNegativeIntQuery,
   validateLoginInput,
+  validatePredictionInput,
   validateSignupInput,
 } from './http.js';
+
+const PREDICTION_CONFLICTS = {
+  duplicate: 'You have already predicted this over',
+  started: 'This over has already started or finished',
+  'not-open': 'This over is not open for predictions yet',
+  closed: 'Predictions are closed until the next game starts',
+};
 
 export function createApp({
   store = null,
@@ -61,6 +69,11 @@ export function createApp({
     );
     return { token, user };
   }
+
+  // Runs for every route with :id. PostgreSQL text cannot hold a NUL byte, so no match has one.
+  application.param('id', (request, response, next, id) => {
+    next(id.includes('\0') ? new HttpError(404, 'Match not found') : undefined);
+  });
 
   application.get('/api/health', (request, response) => {
     response.json({ status: 'ok' });
@@ -134,6 +147,27 @@ export function createApp({
       throw new HttpError(404, 'Match not found');
     }
     response.json({ balls: result.balls });
+  });
+
+  application.post('/api/matches/:id/predictions', requireAuth, async (request, response) => {
+    requireStore();
+    const match = await store.getMatch(request.params.id);
+    if (!match) {
+      throw new HttpError(404, 'Match not found');
+    }
+    const input = validatePredictionInput(request.body, match.oversPerInnings);
+    const { prediction, rejected } = await store.createPrediction({
+      ...input,
+      userId: request.user.id,
+      matchId: match.id,
+    });
+    if (rejected === 'no-user') {
+      throw new HttpError(401, 'This account no longer exists');
+    }
+    if (rejected) {
+      throw new HttpError(409, PREDICTION_CONFLICTS[rejected]);
+    }
+    response.status(201).json({ prediction });
   });
 
   application.post(

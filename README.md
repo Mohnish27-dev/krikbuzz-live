@@ -199,3 +199,29 @@ A fan always gets every ball, in order, without having to do anything. The page 
 | Retry is pressed during an outage     | The real score stays on screen.                                                                       |
 
 A connection that dies without any signal can show `Live` with an old score for up to about 20 seconds.
+
+## Phase 3.3 prediction engine
+
+A signed-in fan predicts the total runs of the next over, extras included:
+
+```http
+POST /api/matches/demo/predictions
+Authorization: Bearer <token>
+
+{ "innings": 1, "over": 2, "bucket": "6-10" }
+```
+
+A new prediction returns 201 with `{ "prediction": { "matchId", "game", "innings", "over", "bucket", "status", "points", "createdAt" } }`. Bad values return 400, a missing or invalid token 401, an unknown match 404. A second prediction, an over that has started, an over that is not next and the closed period all return 409 with a reason.
+
+| Rule       | Detail                                                                                                                                       |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Points     | 10 for the right bucket, 3 for either neighbour, 0 otherwise.                                                                                |
+| Open over  | Only the next over. The last over of innings 1 opens innings 2. During the last over of a game, predictions close until the new game starts. |
+| Lock       | The first delivery starts the over, even a wide. Predictions and balls lock the same match row, so one always happens before the other.      |
+| One a fan  | The primary key of `predictions` allows one row per fan, match, game, innings and over.                                                      |
+| Scoring    | Done in the same transaction as the sixth legal ball, and only for pending rows. A crash can neither skip nor repeat it.                     |
+| Void overs | If the innings ends before the sixth legal ball, predictions for that over and any later one in the innings are void.                        |
+
+The rules are in `apps/api/src/predictions.js` and the table is in migration `004_predictions.sql`, which the server applies when it starts. Servers that start together now take turns to migrate.
+
+The Phase 3.3 evals check database locking, so they need a PostgreSQL for tests. Create an empty database and set `TEST_DATABASE_URL` to its address before `npm run eval`. Without it they are skipped.
