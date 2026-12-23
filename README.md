@@ -161,3 +161,22 @@ Summaries include `remainingBalls`, `requiredRunRate`, `striker`, `nonStriker`, 
 The scorecard reads the match, current game deliveries and results in one read-only `REPEATABLE READ` transaction. Each innings lists `battingTeam` and `bowlingTeam`. Batter rows include `isStriker` and `isNonStriker`, both false for the previous innings. During the first innings, `previousInnings` is null.
 
 When a game ends, the simulator immediately starts the next one. The scorecard keeps up to five completed games in `recentResults`, newest first. `lastResult` is the newest entry or null before the first recorded finish. Each result includes the game number, final sequence, both teams and totals, winner, outcome and margin. A tie has a null winner and zero margin.
+
+## Phase 3.1 WebSocket server
+
+`apps/api/src/ws.js` serves `/ws?matchId=demo&since=42`. A client gets one `snapshot` message, every delivery after `since` in order, then live deliveries.
+
+| Behaviour       | Detail                                                                                                                                                   |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Heartbeat       | The server pings every 30 seconds. A client that shows no sign of life for a full interval is disconnected.                                              |
+| Slow clients    | A live client with more than 1 MiB waiting to be sent is disconnected. It can reconnect with `since` and replay what it missed.                          |
+| Large replays   | After about 64 KiB is queued, the server waits for each send to finish. Pings are not stuck behind the replay and memory stays low.                      |
+| Bounded waiting | Up to 1,000 live deliveries wait while a client catches up. Beyond that the server closes with code 1013.                                                |
+| Close codes     | 1008 for bad parameters or an unknown match, 1009 for a client message over 16 KiB, 1011 for a failed replay, 1013 as above and 1001 at server shutdown. |
+| Browser retry   | The client waits 2, 4, 8 and up to 30 seconds between attempts, plus up to 0.8 seconds of random delay.                                                  |
+
+This phase also fixes two remote crashes: a long unknown `matchId`, and a malformed frame from a rejected connection.
+
+Run `npm run eval` for the acceptance evals. They need Chromium, as described for `npm run test:web`.
+
+- **AI usage:** Claude Code planned, wrote, reviewed and tested this phase using the agents in `.claude/agents`. `docs/agents/LESSONS.md` records the mistakes found.

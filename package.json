@@ -15,6 +15,7 @@
     "dev:api": "npm run dev -w @krikbuzz/api",
     "build": "npm run build -w @krikbuzz/web",
     "test": "node --test apps/api/test/*.test.js",
+    "eval": "npm run build && node --test apps/api/evals/*.eval.js",
     "lint": "eslint .",
     "format": "prettier --write \"apps/**/*.{js,jsx,css,html}\" \"*.{js,json,md}\"",
     "format:check": "prettier --check \"apps/**/*.{js,jsx,css,html}\" \"*.{js,json,md}\""
