@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Radio,
   Table2,
@@ -13,8 +13,11 @@ import {
 } from 'lucide-react';
 import { Brand } from './Art';
 import { Hero, Crease, Scorecard, Feed } from './Score';
-import { usePicks, Predict, Board, Chat, Ask } from './Fan';
+import { Chat, Ask } from './Fan';
+import { Predict } from './Predict';
+import { Board } from './Board';
 import { request, useMatch } from './useMatch';
+import { useFan } from './useFan';
 import { cardFor, short } from './cricket';
 import '@fontsource-variable/dm-sans';
 import './styles.css';
@@ -33,8 +36,11 @@ function Account({ account, save, close }) {
   const [signup, toggle] = useState(false);
   const [error, warn] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    dialog.current.showModal();
+  // Closing before the dialog leaves the page hands focus back to the button that opened it.
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    element.showModal();
+    return () => element.close();
   }, []);
   async function submit(e) {
     e.preventDefault();
@@ -46,7 +52,7 @@ function Account({ account, save, close }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(Object.fromEntries(new FormData(e.target))),
       });
-      save(data.user);
+      save(data.user, data.token);
     } catch (err) {
       warn(err.message);
       setBusy(false);
@@ -112,18 +118,22 @@ function Account({ account, save, close }) {
   );
 }
 
-function Centre({ state, status, retry, tab, navigate, fan }) {
+function Centre({ id, live, tab, navigate, account, expired, expire, signIn }) {
+  const { state, status, retry, joined, pushed } = live;
   const card = cardFor(state);
   const { match, gameBalls } = state;
-  const picks = usePicks(state, fan);
-  const prediction = (
-    <Predict
-      key={picks.game + '-' + picks.key}
-      data={picks}
-      details={tab === 2}
-      offline={!['Preview', 'Live'].includes(status)}
-    />
-  );
+  const fan = account ? { id: account.id, name: account.name } : guest;
+  const play = useFan({
+    id,
+    state,
+    status,
+    joined,
+    pushed,
+    token: account?.token ?? null,
+    expire,
+  });
+  const prediction = <Predict play={play} details={tab === 2} expired={expired} signIn={signIn} />;
+  const board = <Board play={play} userId={account?.id} />;
   const feed = <Feed balls={gameBalls} card={card} />;
   const ask = <Ask key={match.currentGame} card={card} balls={gameBalls} />;
   useEffect(() => {
@@ -132,7 +142,11 @@ function Centre({ state, status, retry, tab, navigate, fan }) {
   }, [card.battingTeam, card.runs, card.wickets]);
   return (
     <>
-      <Hero card={card} match={match} status={status} retry={retry} />
+      <Hero card={card} match={match} status={status} joined={joined} retry={retry} />
+      {/* One short line for screen readers, kept outside the tabs so it is never remounted. */}
+      <p className="sr-only" role="status">
+        {play.news}
+      </p>
       {tab === 0 && (
         <div className="jump">
           <button onClick={() => document.getElementById('feed').scrollIntoView()}>
@@ -150,9 +164,9 @@ function Centre({ state, status, retry, tab, navigate, fan }) {
           {tab === 0 && <Crease card={card} open={() => navigate(1)} />}
           {tab === 1 && <Scorecard key={match.currentGame} card={card} />}
           {tab === 2 && prediction}
-          {tab === 3 && <Board data={picks} />}
+          {tab === 3 && board}
           {tab === 4 && <Chat match={match} fan={fan} />}
-          {tab === 2 ? <Board data={picks} /> : feed}
+          {tab === 2 ? board : feed}
         </div>
         <aside className="stack">
           {tab !== 2 && prediction}
@@ -163,19 +177,41 @@ function Centre({ state, status, retry, tab, navigate, fan }) {
   );
 }
 
+// Storage can be blocked and its content broken: both count as signed out.
+function storedAccount() {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem('krik-user'));
+    // A profile saved without a token cannot call the API, so it counts as signed out too.
+    return stored?.token ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
 function App() {
   const id = new URLSearchParams(location.search).get('match') || 'demo';
   const live = useMatch(id);
   const [tab, setTab] = useState(0);
   const [modal, open] = useState(false);
-  const [account, setAccount] = useState(() =>
-    JSON.parse(sessionStorage.getItem('krik-user') || 'null'),
-  );
-  function save(user) {
-    const profile = user ? { id: user.id, name: user.name, email: user.email } : null;
-    sessionStorage.setItem('krik-user', JSON.stringify(profile));
+  const [account, setAccount] = useState(storedAccount);
+  const [expired, setExpired] = useState(false);
+  function keep(profile) {
+    try {
+      sessionStorage.setItem('krik-user', JSON.stringify(profile));
+    } catch {
+      /* Blocked storage: the fan stays signed in for as long as the page is open. */
+    }
     setAccount(profile);
+  }
+  function save(user, token) {
+    keep(user ? { id: user.id, name: user.name, email: user.email, token } : null);
+    setExpired(false);
     open(false);
+  }
+  // Signs out without touching anything else on screen.
+  function expire() {
+    keep(null);
+    setExpired(true);
   }
   function navigate(index) {
     setTab(index);
@@ -211,10 +247,14 @@ function App() {
         {live.state ? (
           <Centre
             key={live.state.match.id}
-            {...live}
+            id={id}
+            live={live}
             tab={tab}
             navigate={navigate}
-            fan={account ? { id: account.id, name: account.name } : guest}
+            account={account}
+            expired={expired}
+            expire={expire}
+            signIn={() => open(true)}
           />
         ) : (
           <div className="loader" role="status">

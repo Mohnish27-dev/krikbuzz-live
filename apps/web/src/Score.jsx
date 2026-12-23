@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import {
   ArrowRight,
   Activity,
@@ -12,7 +12,18 @@ import {
 import { Crest, Jersey } from './Art';
 import { short, rate, resultText, token, groupedOvers } from './cricket';
 
-function Team({ name, score, batting }) {
+// True when the value changed on the connection already on screen. A catch-up after a
+// reconnect or a silent replacement must not look like something that just happened.
+function useFresh(value, joined, status) {
+  const [last, setLast] = useState({ value, joined, fresh: false });
+  if (last.value !== value || last.joined !== joined) {
+    const fresh = last.joined === joined && status !== 'Connecting';
+    setLast({ value, joined, fresh });
+  }
+  return last.fresh;
+}
+
+function Team({ name, score, batting, fresh }) {
   return (
     <div className="team">
       <Crest team={name} />
@@ -24,7 +35,7 @@ function Team({ name, score, batting }) {
         </h2>
         {score ? (
           <div className="score">
-            <strong key={score.runs + '-' + score.wickets}>
+            <strong key={score.runs + '-' + score.wickets} className={fresh ? 'pop' : undefined}>
               {score.runs}/{score.wickets}
             </strong>{' '}
             <span>({score.overs} ov)</span>
@@ -55,7 +66,8 @@ function Ball({ value }) {
   const color = { 4: 'four', 6: 'six', W: 'out' }[value] || (value.length > 1 ? 'extra' : '');
   return <span className={'ball ' + color}>{value}</span>;
 }
-export function Hero({ card: c, match, status, retry }) {
+export function Hero({ card: c, match, status, joined, retry }) {
+  const fresh = useFresh(c.runs + '-' + c.wickets, joined, status);
   const [notice, setNotice] = useState('');
   const [initialSeq] = useState(c.lastSeq);
   const highlight = c.lastSeq > initialSeq && { 4: 'FOUR', 6: 'SIX', W: 'OUT' }[c.recentSix.at(-1)];
@@ -103,7 +115,7 @@ export function Hero({ card: c, match, status, retry }) {
           )}
         </div>
         <div className="teams" aria-live="polite">
-          <Team name={c.battingTeam} score={c} batting />
+          <Team name={c.battingTeam} score={c} batting fresh={fresh} />
           <span className="vs">
             VS
             {highlight && (
@@ -368,7 +380,7 @@ export function Feed({ balls, card }) {
   const [filter, setFilter] = useState('All');
   const [limit, more] = useState(12);
   const all = groupedOvers(balls)
-    .flatMap((o) => o.balls)
+    .flatMap((over) => over.balls.map((b) => ({ ...b, over })))
     .reverse()
     .filter((b) => filter === 'All' || (filter === 'Wickets' ? b.wicket : b.batterRuns >= 4));
   return (
@@ -390,19 +402,28 @@ export function Feed({ balls, card }) {
           ))}
         </select>
       </div>
-      {all.slice(0, limit).map((b) => (
-        <div className="delivery" key={b.seq}>
-          <span className="muted">
-            {b.label}
-            <small>{short(b.innings === card.innings ? card.battingTeam : card.bowlingTeam)}</small>
-          </span>
-          <Ball value={token(b)} />
-          <div>
-            {b.bowlerName} to {b.batterName}
-            <br />
-            <b>{describe(b)}</b>
+      {all.slice(0, limit).map((b, i) => (
+        <Fragment key={b.seq}>
+          {b.over !== all[i - 1]?.over && (
+            <h3 className="overHeading">
+              Over {b.over.number} · {b.over.runs} {b.over.runs === 1 ? 'run' : 'runs'}
+            </h3>
+          )}
+          <div className="delivery">
+            <span className="muted">
+              {b.label}
+              <small>
+                {short(b.innings === card.innings ? card.battingTeam : card.bowlingTeam)}
+              </small>
+            </span>
+            <Ball value={token(b)} />
+            <div>
+              {b.bowlerName} to {b.batterName}
+              <br />
+              <b>{describe(b)}</b>
+            </div>
           </div>
-        </div>
+        </Fragment>
       ))}
       {!all.length && <p className="pad muted">No matching deliveries yet</p>}
       {all.length > limit && (

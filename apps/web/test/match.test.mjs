@@ -11,7 +11,7 @@ import { attachWebSocketHub } from '../../api/src/ws.js';
 import { applyDelivery } from '../../api/src/engine.js';
 import { DEMO_MATCH } from '../../api/src/db.js';
 
-test('live centre, practice and reconnect through the API and WebSocket hub', async (t) => {
+test('live centre, account and reconnect through the API and WebSocket hub', async (t) => {
   let match = {
     ...DEMO_MATCH,
     currentGame: 1,
@@ -43,6 +43,14 @@ test('live centre, practice and reconnect through the API and WebSocket hub', as
       ...store.getBallsSince(_, since),
     }),
   };
+  store.getLeaderboard = () => ({
+    game: match.currentGame,
+    asOf: match.lastSeq,
+    players: 0,
+    entries: [],
+    lastGame: null,
+    me: null,
+  });
   const server = http.createServer(
     createApp({
       store,
@@ -84,9 +92,6 @@ test('live centre, practice and reconnect through the API and WebSocket hub', as
   const score = (value) => visible('.score strong:text-is("' + value + '")');
   await visible('.Live');
   await score('4/0');
-  await click('0–5');
-  await click('Lock prediction');
-  await visible('.prediction button:has-text("locked")');
   const start = performance.now();
   bowl(1, 'wide');
   await score('5/0');
@@ -101,7 +106,7 @@ test('live centre, practice and reconnect through the API and WebSocket hub', as
   for (let i = 0; i < 10; i++) bowl(0);
   await visible('.equation:has-text("9 runs")');
   await click('Leaderboard');
-  await visible('.fall:has-text("10 pts")');
+  await visible('.leaderboard :text("No points yet")');
   await click('Scorecard');
   await click('MI · 1st');
   await visible('.totals:has-text("8/1")');

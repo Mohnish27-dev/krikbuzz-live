@@ -56,21 +56,21 @@ APIs: `POST /api/matches/:id/predictions`, `GET /api/matches/:id/leaderboard`
 
 ## Phase 3.5: Redis integration (groundwork for G1)
 
-- [ ] Redis connection
-- [ ] Publisher and subscriber configuration
-- [ ] Match-specific channels
-- [ ] Cross-instance broadcasting
-- [ ] Verify two WebSocket instances if core functionality is stable
+- [x] Redis connection
+- [x] Publisher and subscriber configuration
+- [x] Match-specific channels
+- [x] Cross-instance broadcasting
+- [x] Verify two WebSocket instances if core functionality is stable
 
 ## Phase 3.6: Frontend integration
 
-- [ ] Live scoreboard updates
-- [ ] Animated score changes
-- [ ] Live delivery timeline
-- [ ] Connection status
-- [ ] Prediction cards
-- [ ] Prediction lock status
-- [ ] Leaderboard interface
+- [x] Live scoreboard updates
+- [x] Animated score changes
+- [x] Live delivery timeline
+- [x] Connection status
+- [x] Prediction cards
+- [x] Prediction lock status
+- [x] Leaderboard interface
 
 ## Testing
 

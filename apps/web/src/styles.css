@@ -311,6 +311,8 @@ main {
   letter-spacing: -1.3px;
   line-height: 1.15;
   display: inline-block;
+}
+.score strong.pop {
   animation: pop 0.38s ease-out;
 }
 .score span {
@@ -616,13 +618,59 @@ select {
 .entry svg {
   width: 17px;
 }
-.prediction small {
+.prediction > small {
   text-align: center;
   margin-top: 10px;
   font-size: 12px;
 }
 .history {
   margin-top: 24px;
+}
+.lockStatus {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 650;
+}
+[aria-disabled='true'] {
+  cursor: default;
+}
+.primary[aria-disabled='true'] {
+  background: #e3e0f5;
+  color: #57516f;
+}
+.standing {
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 11px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.standing.mine {
+  background: #eae6ff;
+  border-radius: 9px;
+}
+.who {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.standing b,
+.standing small,
+.standing strong {
+  white-space: nowrap;
+}
+.standing strong {
+  margin-left: auto;
+}
+.lastGame {
+  margin-top: 24px;
+}
+.overHeading {
+  padding: 8px var(--pad);
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
 }
 .entry {
   border-radius: 13px;
@@ -1160,7 +1208,7 @@ dialog input {
   .rocket {
     right: 2px;
     top: 4px;
-    width: 36%;
+    width: min(36%, 157px);
   }
   .primary {
     min-height: 46px;
@@ -1183,11 +1231,11 @@ dialog input {
   }
   .login:hover,
   .switch button:not([aria-pressed='true']):hover,
-  .choices button:enabled:hover {
+  .choices button:enabled:not([aria-disabled='true']):hover {
     background: #eae6ff;
     color: var(--accent);
   }
-  .primary:enabled:hover,
+  .primary:enabled:not([aria-disabled='true']):hover,
   .entry button:hover {
     background: #5132d0;
   }

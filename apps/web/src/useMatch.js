@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { advance, preview, previewBall } from './cricket.js';
 
+// An error that carries a status is the server's answer; one without never got through.
 export async function request(path, options = {}) {
   const response = await fetch('/api/' + path, {
     cache: 'no-store',
@@ -8,7 +9,10 @@ export async function request(path, options = {}) {
     ...options,
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new Error(data?.error || 'Service unavailable');
+  if (!response.ok || !data)
+    throw Object.assign(new Error(data?.error || 'Service unavailable'), {
+      status: response.status,
+    });
   return data;
 }
 
@@ -22,6 +26,9 @@ const REPLACE_MS = 5000;
 export function useMatch(id) {
   const [state, setState] = useState(null);
   const [status, setStatus] = useState('Connecting');
+  // Counts the connections that went live. What was pushed between two of them is lost.
+  const [joined, setJoined] = useState(0);
+  const [pushed, setPushed] = useState(null);
   const retryNow = useRef(null);
   useEffect(() => {
     let active = true,
@@ -113,9 +120,12 @@ export function useMatch(id) {
               // A ball went missing on a live connection: a new one replays it.
               if (live && event.seq > current.match.lastSeq + 1) return replace();
               current = advance(current, event);
+            } else if (event.type === 'leaderboard') {
+              setPushed(event);
             }
             // Paint a catch-up once, so the score does not race through old balls.
             if (current.match.lastSeq >= high) {
+              if (!live) setJoined((count) => count + 1);
               live = true;
               failures = 0;
               setState(current);
@@ -168,6 +178,8 @@ export function useMatch(id) {
   return {
     state,
     status,
+    joined,
+    pushed,
     retry: () => retryNow.current(),
   };
 }

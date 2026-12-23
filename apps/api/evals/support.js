@@ -138,7 +138,7 @@ export const out = {
 let counter = 0;
 
 // A match of its own in PostgreSQL, a server, and a simulator that only bowls when told to.
-export async function startMatch(t, { overs = 2, maxWickets = 10 } = {}) {
+export async function startMatch(t, { overs = 2, maxWickets = 10, staticDir = null } = {}) {
   const pool = createPool(url);
   const id = `eval-${process.pid}-${Date.now()}-${(counter += 1)}`;
   let simulator;
@@ -152,7 +152,7 @@ export async function startMatch(t, { overs = 2, maxWickets = 10 } = {}) {
   await runMigrations(pool);
   await seedDemoMatch(pool, { ...DEMO_MATCH, id, oversPerInnings: overs, maxWickets });
   const store = createPgStore(pool);
-  const { origin, hub, connect } = await startServer(t, { store });
+  const { origin, hub, connect } = await startServer(t, { store, staticDir });
 
   let outcome;
   function startBowling() {
@@ -232,5 +232,5 @@ export async function startMatch(t, { overs = 2, maxWickets = 10 } = {}) {
     startBowling();
   }
 
-  return { id, pool, store, connect, get, post, signUp, stored, bowl, restart };
+  return { id, pool, store, origin, hub, connect, get, post, signUp, stored, bowl, restart };
 }

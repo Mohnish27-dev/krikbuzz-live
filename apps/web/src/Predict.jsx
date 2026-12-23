@@ -1,0 +1,112 @@
+import { Target, LockKeyhole, Check } from 'lucide-react';
+import { BUCKETS } from '../../api/src/predictions.js';
+import { RocketBall } from './Art';
+import { bucketLabel, resultLabel } from './useFan';
+
+// Why nothing can be locked while the score is not live.
+const offline = {
+  Preview: 'Predictions are off in this simulated preview',
+  Connecting: 'Connecting. You can lock once the score is live',
+  Reconnecting: 'Reconnecting. You can lock once the score is live',
+};
+
+function lockStatus({ status, open, running, locked, sending }) {
+  if (locked) return 'Locked: ' + bucketLabel(locked.bucket) + ' runs for over ' + locked.over;
+  if (sending) return 'Sending your prediction…';
+  if (offline[status]) return offline[status];
+  if (!open) return 'Predictions reopen when the next match starts';
+  const left =
+    running &&
+    ` · ${running.ballsLeft} ${running.ballsLeft === 1 ? 'ball' : 'balls'} left in over ${running.over}`;
+  return 'Locks when over ' + open.over + ' starts' + (left || '');
+}
+
+function eyebrow({ status, open }) {
+  if (status === 'Preview') return 'PREVIEW';
+  if (!open) return 'PICKS CLOSED';
+  return (open.innings === 2 ? '2ND' : '1ST') + ' INNINGS · OVER ' + open.over;
+}
+
+// Buttons stay in place and use aria-disabled, so keyboard focus is never lost.
+function LockButton({ play, signIn }) {
+  const { status, signedIn, open, locked, sending, selected } = play;
+  const disabled =
+    status !== 'Live' || (signedIn && (!open || !!locked || sending || selected == null));
+  function press() {
+    if (disabled) return;
+    if (signedIn) play.lock();
+    else signIn();
+  }
+  return (
+    <button className="primary" aria-disabled={disabled} onClick={press}>
+      {locked ? <Check /> : <LockKeyhole />}
+      {locked
+        ? 'Prediction locked'
+        : !signedIn
+          ? 'Sign in to predict'
+          : sending
+            ? 'Locking…'
+            : 'Lock prediction'}
+    </button>
+  );
+}
+
+function History({ play }) {
+  const { signedIn, list, listFailed, game } = play;
+  return (
+    <div className="history">
+      <h3>My predictions</h3>
+      {!signedIn ? (
+        <p>Sign in to see your predictions.</p>
+      ) : !list ? (
+        <p>{listFailed ? 'Could not load your predictions.' : 'Loading your predictions…'}</p>
+      ) : !list.length ? (
+        <p>No predictions yet.</p>
+      ) : (
+        list.map((p) => (
+          <div className="row fall" key={p.game + '-' + p.innings + '-' + p.over}>
+            <div>
+              Inn {p.innings} · Over {p.over} · <b>{bucketLabel(p.bucket)}</b>
+              {p.game !== game && <small>Earlier: match {p.game}</small>}
+            </div>
+            <span>{resultLabel(p)}</span>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+export function Predict({ play, details, expired, signIn }) {
+  const { signedIn, open, locked, sending, selected, problem } = play;
+  const fixed = !open || !!locked || sending;
+  return (
+    <section className="panel prediction pad">
+      <RocketBall />
+      <h2>
+        <Target />
+        Predict the over
+      </h2>
+      <p className="eyebrow">{eyebrow(play)}</p>
+      <h3>How many runs will they score?</h3>
+      <div className="choices">
+        {BUCKETS.map((bucket) => (
+          <button
+            key={bucket}
+            aria-disabled={fixed}
+            aria-pressed={selected === bucket}
+            onClick={() => !fixed && play.choose(bucket)}
+          >
+            {bucketLabel(bucket)}
+          </button>
+        ))}
+      </div>
+      <LockButton play={play} signIn={signIn} />
+      <p className="lockStatus">{lockStatus(play)}</p>
+      {problem && <p role="alert">{problem.text}</p>}
+      {expired && !signedIn && <p role="alert">Your session expired. Sign in again.</p>}
+      <small>10 pts exact, 3 pts adjacent</small>
+      {details && <History play={play} />}
+    </section>
+  );
+}

@@ -8,7 +8,7 @@ Run `npm ci` and `npm run dev:web` from the repository root. Open http://localho
 
 The client loads the match summary and current game deliveries, then subscribes from the summary sequence. The browser shares the simulator’s pure scoring and innings logic with the API. Score, full scorecard and ball feed update from the same events. Reconnects replay missing deliveries. The API also serves the built client from `apps/web/dist`.
 
-Signup and login use the API. Only profile data is kept for the tab session. Predictions and the current-game leaderboard are local practice. Chat uses browser storage shared across tabs on the same origin and retains the last 50 messages. Ask the match answers supported questions from the scorecard and delivery history. Multi-user fan services and AI endpoints remain future work.
+Signup and login use the API. The profile and token are kept for the tab session only. Predictions and the leaderboard come from the server and need the API. Chat uses browser storage shared across tabs on the same origin and retains the last 50 messages. Ask the match answers supported questions from the scorecard and delivery history. Multi-user chat and the AI endpoints remain future work.
 
 Run `npx playwright install chromium` once or set `BROWSER_EXE` to an installed Chromium executable. `npm run test:web` builds the web client and runs a browser test with the Express app, WebSocket hub and an in-memory match store. No database is needed for this test.
 
@@ -240,3 +240,27 @@ The Phase 3.3 evals check database locking, so they need a PostgreSQL for tests.
 | Failure     | The board is read after the ball is sent and is not awaited, so a slow or failed read never holds up a ball.                |
 
 A lost PostgreSQL connection used to stop the whole server. The pool now handles it, and the next query opens a new connection.
+
+## Phase 3.5 Redis fan-out
+
+Redis is optional. Set `REDIS_URL` when more than one API instance runs on the same database. Without it the server works alone, as before.
+
+| Topic          | Rule                                                                                                                              |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Who bowls      | One instance owns the simulator through the PostgreSQL lock. The others stand by, serve fans and take over if it stops.           |
+| Path of a ball | Saved in PostgreSQL, sent to the owner's own fans, then published on `krikbuzz:match:<id>`. The other instances pass it on.       |
+| Leaderboard    | Only a "board changed" event is published. Each instance reads the board itself, once.                                            |
+| Redis is down  | The owner's fans notice nothing. Fans elsewhere get the missed balls from PostgreSQL on the next ball or on their next reconnect. |
+
+The relay is in `apps/api/src/relay.js`. A Redis user with restricted channels must be allowed `krikbuzz:match:*` and `krikbuzz:probe`, which only checks that publishing works. The Phase 3.5 evals start two real servers and need `TEST_DATABASE_URL` and `TEST_REDIS_URL`. Without both they are skipped.
+
+## Phase 3.6 page integration
+
+| Part        | Behaviour                                                                                                                          |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Prediction  | Always for the next open over, with the rule shared from `apps/api/src/predictions.js`. The card says when it locks and why.       |
+| Leaderboard | Pushed after each scored over. The page also reads it when the connection goes live, so a push missed while offline is no loss.    |
+| Own row     | Highlighted, and shown below the list outside the top 10. Requests are spread over up to a second, so fans do not all ask at once. |
+| Session     | An expired token signs the fan out quietly and keeps the score and the public leaderboard on screen.                               |
+
+Loading and locking are in `apps/web/src/useFan.js`, the card in `Predict.jsx` and the board in `Board.jsx`. The Phase 3.6 evals need `TEST_DATABASE_URL` and a Chrome or Chromium, set with `BROWSER_EXE` if Playwright has none.

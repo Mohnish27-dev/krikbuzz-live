@@ -26,6 +26,26 @@ When a library error carries its own 4xx status, return that status with a stand
 
 Catch provider errors inside the AI code before they reach the 4xx pass-through rule above. Otherwise an AI client's own 401 or 429 reaches the fan as if it were the fan's error, with no log line. This was noted in Phase 3.3 for the AI phase (M6).
 
+Attach an `error` listener to every pg Pool, and to each client it checks out, by adding one on the pool's `connect` event. An idle connection that drops emits `error` on the pool, and with no listener one lost database connection crashed the whole process. try/catch around the query cannot catch it. The missing listener predated Phase 3.4, but the new background leaderboard read made the crash far more likely. The verifier found it as a blocking defect, and the worker's 103 tests and the orchestrator's evals had all missed it.
+
+Give background reads that nobody awaits a time limit, using `SET LOCAL statement_timeout` inside that transaction only, because a full replay or a migration may rightly take longer. Ten hung board reads used up the connection pool and blocked REST requests and shutdown in Phase 3.4. The limit does not cover waiting for a pool connection or a dead network link, so those need their own limit.
+
+A read made after publishing ball N can already include ball N+1, which is committed but not yet published. Give derived data an `asOf` sequence number, send it only once the client has reached that ball, and never let an older `asOf` replace a newer one. The orchestrator's Phase 3.4 brief missed this, and the orchestrator found it while writing evals.
+
+Report Redis recovery only after an operation has worked in each direction. A Redis error reply to PUBLISH rejects the promise without emitting `error`, so an empty catch hid it, and the log said "restored" while nothing was published. A standby that never publishes needs a probe to prove it can. Found by the verifier as a blocking defect in Phase 3.5.
+
+Re-subscribe yourself after a subscribe fails on a connected client, because the library does not repeat it. Found in Phase 3.5, and the worker confirmed it after the orchestrator's follow-up question.
+
+Validate `REDIS_URL` the way the library will read it, and never print the value. Some bad values passed our check and crashed startup with a message that did not name the setting. Found in Phase 3.5.
+
+Browsers told the same thing at the same moment must not all ask the server at once. Spread the reads after a silent reconnect as well as after a push. The first version spread only the push reads, and with 1500 fans it came close to showing "Reconnecting". Found by the verifier in Phase 3.6.
+
+Guard every parse of stored browser data, such as sessionStorage, and fall back to a default when it is broken. A broken stored value blanked the whole page. Found by the verifier in Phase 3.6.
+
+A rule that refuses older data needs a way out for when the data really goes backwards, for example after a database restore. Found by the verifier in Phase 3.6.
+
+Keep keyboard focus when a button disappears or is disabled. `aria-disabled` keeps focus, and after "Try again" focus must move on to the next control. Found in Phase 3.6.
+
 ## Wrong assumptions
 
 Do not treat `bufferedAmount` shrinking as proof that a WebSocket client is alive, because it only drops when a whole batched write completes. Use the send callback, which shows the data has left the process. It does not prove the client received it. The orchestrator's Phase 3.1 brief made this assumption, and the worker replaced it with the send callback.
@@ -34,7 +54,13 @@ Start an eval recording from a known state, and compare the full sequence rather
 
 Release what holds a database connection before closing the pool, in one `t.after` hook, because `t.after` hooks run in the order they were added. In Phase 3.3 closing the pool before the simulator released its connection hung the orchestrator's eval for two minutes.
 
-Use an outer `timeout` around the test command rather than `--test-timeout`, because `--test-timeout` also limits each whole test file. The orchestrator's instructions to the judge used it, and in Phase 3.3 it cancelled slow browser files that were passing.
+Use an outer `timeout` around the test command rather than `--test-timeout`, because `--test-timeout` also limits each whole test file. The orchestrator's instructions to the judge used it, and in Phase 3.3 it cancelled slow browser files that were passing. After an outer `timeout`, check that the process is gone: in Git Bash on Windows it may not stop node, so a run believed dead overlapped with the next one in Phase 3.4.
+
+When a new test fails before the fix, check that it fails for the intended reason. The orchestrator's first lost-connection eval borrowed the only idle connection to end the other connections, so there was nothing left to lose and the eval did not test the fix. Found in Phase 3.4.
+
+Do not assume that node-redis v6 `pingInterval` and `socketTimeout` reveal a half-dead connection while publishing, because each publish restarts the timeout. An unanswered PING does reveal it. The library's own reconnect timer cannot be cancelled by `close()`. Found in Phase 3.5.
+
+Read the brief again before deciding that the code is wrong when an orchestrator eval fails. In Phase 3.6 the evals made three wrong assumptions: the closed-period eval expected no sign-in button, although the brief allows one; it clicked an `aria-disabled` button, so Playwright waits for ever, and `isDisabled` should be checked instead; and it forgot that a wide viewport raises the target.
 
 ## Style drift
 
@@ -42,10 +68,20 @@ Use an outer `timeout` around the test command rather than `--test-timeout`, bec
 
 Every test must fail when the feature it covers is removed, so check each one by removing the fix and running it. Isolate one mechanism per test, and make sure the other features cannot also make it pass. In Phase 3.1 a malformed-frame test passed without the fix because the bad frame was never sent, no test caught `while` changed to `if` in the buffered flush, and a slow-client eval with a short heartbeat passed either way. A fake store that took its snapshot before its delay also meant replay dedupe was never exercised. In Phase 3.2 a "becoming visible" retry also fired `online`, so it passed without the visibility code, and the buffering eval passed without buffering because gap recovery hid it. A duplicate-connection check read the server's count before late sockets had arrived, and a "painted once" eval caught a repaint only sometimes because React batches quick updates, while tests with spaced messages caught it every time. In Phase 3.3 a transaction test failed only at COMMIT, which proves nothing because code after it never runs, so to prove two writes share a transaction, make the second write fail and check that the first was undone. Over totals were first tested only in game 1 and innings 1 with zeros elsewhere, so a query missing its game or innings filter passed; give test data non-zero values in other games and innings.
 
-Phase 3.1 left these test gaps open: backoff's 30 s cap and its reset after a successful reconnect, a `since` ahead of the server's last sequence, and the hub wiring in `apps/api/src/index.js`. Phase 3.2 closed the 30 s cap, the backoff reset and `since` ahead of the server. Still open are the hub wiring in `apps/api/src/index.js`, gap recovery that has only run against in-memory stores and not real PostgreSQL, and unmount cleanup of `useMatch`, which no project test covers. One lost ball also causes one database read per connected fan, and this was not load-tested above 50. Phase 3.3 did not close the earlier gaps. New in Phase 3.3: predictions and balls share one row lock, which measured fine with 500 fans on one machine, but with a remote database (about 30 ms round trip) replays took over 20 s, so keep the database on the same machine. A NUL byte in the login email still gives 500, and the Azure VM itself was not measured.
+Phase 3.1 left these test gaps open: backoff's 30 s cap and its reset after a successful reconnect, a `since` ahead of the server's last sequence, and the hub wiring in `apps/api/src/index.js`. Phase 3.2 closed the 30 s cap, the backoff reset and `since` ahead of the server. Still open are the hub wiring in `apps/api/src/index.js`, gap recovery that has only run against in-memory stores and not real PostgreSQL, and unmount cleanup of `useMatch`, which no project test covers. One lost ball also causes one database read per connected fan, and this was not load-tested above 50. Phase 3.3 did not close the earlier gaps. New in Phase 3.3: predictions and balls share one row lock, which measured fine with 500 fans on one machine, but with a remote database (about 30 ms round trip) replays took over 20 s, so keep the database on the same machine. A NUL byte in the login email still gives 500, and the Azure VM itself was not measured. Phase 3.4 adds these gaps: the startup wiring in `apps/api/src/index.js` is still untested; no real PostgreSQL restart was tried, only ended connections; and the leaderboard was not measured on the Azure VM. Lost WebSocket events are recovered against real PostgreSQL only as far as the Phase 3.4 evals go, and the gap-recovery gap above stands as written.
 
 Database behaviour (locks, uniqueness, transactions) must be tested on real PostgreSQL, not only on in-memory stores. A temporary cluster from `initdb` on another port works, passed as `TEST_DATABASE_URL`, and the owner's `DATABASE_URL` is never used. Tests that create databases run only with `TEST_DATABASE_URL`. Phase 3.3 found this setup works.
 
 New files in `.claude/agents` are not available until the harness reloads them, so check that a new agent has loaded before relying on it. Playwright failed in Phase 3.1 because its browser was missing for the installed version, and setting `BROWSER_EXE` to the installed Chrome fixed it. Slow checks that do not depend on each other should run in parallel, but timing-sensitive evals should not run as parallel copies.
 
 Before reporting, check for and stop any background test processes you started, because a subagent's background test run can be left behind. Found in Phase 3.2.
+
+Test cross-match isolation with two matches on one server, and test that a consistent snapshot stays one read. In Phase 3.4 two changes passed every test until the reviewers tried them: replacing one consistent snapshot with separate queries, and sending one match's board to viewers of another match.
+
+Give every test and every wait loop a deadline. A fake Redis matched PSUBSCRIBE in upper case while the library sends lower case, and the endless wait kept the test process running after its tests had timed out. Found in Phase 3.5.
+
+Match an automated edit against the file as Prettier has formatted it, and check that the edit was made. In Phase 3.6 an edit did not apply because Prettier had reformatted the text.
+
+Operations: a Redis ACL must allow `krikbuzz:probe` as well as `krikbuzz:match:*`. Found in Phase 3.5.
+
+Phase 3.5 closes the `apps/api/src/index.js` wiring gap above, with evals that run two real processes. Still open: a graceful signal shutdown, because Windows cannot send SIGTERM. Not tested in Phase 3.5 or 3.6: a real Redis restart; TLS or a password on a real Redis; Safari, Firefox, real phones, a screen reader; and the Azure VM. If the last ball of a match is lost in a Redis outage, fans on the other instance get it only on their next reconnect.
