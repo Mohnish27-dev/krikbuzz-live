@@ -471,3 +471,183 @@ test('an old buffered ball does not cause another read', { timeout: 5000 }, asyn
   assert.deepEqual(seqsOf(messages), [6]);
   assert.deepEqual(store.reads, [5]);
 });
+
+const boardAt = (asOf) => ({
+  game: 1,
+  asOf,
+  players: 1,
+  entries: [{ rank: 1, userId: '1', name: 'Fan', points: asOf, predictions: 1 }],
+  lastGame: null,
+});
+const boardsOf = (messages) => messages.filter((m) => m.type === 'leaderboard').map((m) => m.asOf);
+const orderOf = (messages) =>
+  messages.map((m) => (m.type === 'leaderboard' ? `board ${m.asOf}` : `${m.type} ${m.seq}`));
+
+const oneRead = { timeout: 5000 };
+test('a board is read once for all clients and is not sent on connect', oneRead, async (t) => {
+  let reads = 0;
+  const store = {
+    ...storeOf([]),
+    async getLeaderboard() {
+      reads += 1;
+      return { ...boardAt(0), me: { userId: '1' }, seq: 9 };
+    },
+  };
+  const { hub, connect } = await startHub(t, { store });
+  await hub.publishLeaderboard('demo');
+  assert.equal(reads, 0);
+
+  const first = await connect();
+  const second = await connect();
+  await until(() => first.messages.length === 1 && second.messages.length === 1);
+  const stringify = t.mock.method(JSON, 'stringify');
+  await hub.publishLeaderboard('demo');
+  assert.equal(stringify.mock.callCount(), 1);
+  stringify.mock.restore();
+  assert.equal(reads, 1);
+  await until(() => first.messages.length === 2 && second.messages.length === 2);
+  // Exactly these fields: no `me` and no `seq`.
+  assert.deepEqual(first.messages[1], { type: 'leaderboard', ...boardAt(0) });
+  assert.deepEqual(second.messages[1], first.messages[1]);
+
+  const late = await connect();
+  hub.publishBall('demo', { seq: 1 });
+  await until(() => seqsOf(late.messages).includes(1));
+  assert.deepEqual(orderOf(late.messages), ['snapshot 0', 'ball 1']);
+});
+
+test('a board one ball ahead waits for that ball', { timeout: 5000 }, async (t) => {
+  const store = { ...storeOf([]), getLeaderboard: async () => boardAt(2) };
+  const { hub, connect } = await startHub(t, { store });
+  const { messages } = await connect();
+  await until(() => messages.length === 1);
+
+  hub.publishBall('demo', { seq: 1 });
+  // Ball 2 is committed, so the read sees it, but it is not published yet.
+  await hub.publishLeaderboard('demo');
+  hub.publishBall('demo', { seq: 2 });
+  hub.publishBall('demo', { seq: 3 });
+  await until(() => seqsOf(messages).includes(3));
+  assert.deepEqual(orderOf(messages), ['snapshot 0', 'ball 1', 'ball 2', 'board 2', 'ball 3']);
+});
+
+test('a board as old as the last one is not sent again', { timeout: 5000 }, async (t) => {
+  const store = { ...storeOf([]), getLeaderboard: async () => boardAt(0) };
+  const { hub, connect } = await startHub(t, { store });
+  const { messages } = await connect();
+  await until(() => messages.length === 1);
+
+  await hub.publishLeaderboard('demo');
+  await hub.publishLeaderboard('demo');
+  hub.publishBall('demo', { seq: 1 });
+  await until(() => seqsOf(messages).includes(1));
+  assert.deepEqual(orderOf(messages), ['snapshot 0', 'board 0', 'ball 1']);
+});
+
+test('an older board read that finishes late is not sent', { timeout: 5000 }, async (t) => {
+  const reads = [Promise.withResolvers(), Promise.withResolvers()];
+  let next = 0;
+  const store = { ...storeOf([]), getLeaderboard: () => reads[next++].promise };
+  const { hub, connect } = await startHub(t, { store });
+  const { messages } = await connect();
+  await until(() => messages.length === 1);
+  hub.publishBall('demo', { seq: 1 });
+  const older = hub.publishLeaderboard('demo');
+  hub.publishBall('demo', { seq: 2 });
+  const newer = hub.publishLeaderboard('demo');
+
+  reads[1].resolve(boardAt(2));
+  await newer;
+  reads[0].resolve(boardAt(1));
+  await older;
+  hub.publishBall('demo', { seq: 3 });
+  await until(() => seqsOf(messages).includes(3));
+  assert.deepEqual(boardsOf(messages), [2]);
+});
+
+const buffering = { timeout: 5000 };
+test('a buffering client gets only the newest board, after its balls', buffering, async (t) => {
+  const read = Promise.withResolvers();
+  let asOf = 0;
+  const store = {
+    getSnapshotAndBallsSince: () => read.promise,
+    getLeaderboard: async () => boardAt((asOf += 1)),
+  };
+  const { hub, connect } = await startHub(t, { store });
+  const { messages } = await connect();
+
+  for (const seq of [1, 2]) {
+    hub.publishBall('demo', { seq });
+    await hub.publishLeaderboard('demo');
+  }
+  hub.publishBall('demo', { seq: 3 });
+  read.resolve(replayOf([]));
+  await until(() => seqsOf(messages).includes(3));
+  hub.publishBall('demo', { seq: 4 });
+  await until(() => seqsOf(messages).includes(4));
+  assert.deepEqual(orderOf(messages), [
+    'snapshot 0',
+    'ball 1',
+    'ball 2',
+    'ball 3',
+    'board 2',
+    'ball 4',
+  ]);
+});
+
+test('a board waits for a client that is still buffering', { timeout: 5000 }, async (t) => {
+  const read = Promise.withResolvers();
+  const store = {
+    getSnapshotAndBallsSince: () => read.promise,
+    getLeaderboard: async () => boardAt(3),
+  };
+  const { hub, connect } = await startHub(t, { store });
+  // Reconnecting with every ball the board includes, so only buffering holds it back.
+  const { messages } = await connect('?matchId=demo&since=5');
+
+  await hub.publishLeaderboard('demo');
+  read.resolve(replayOf([]));
+  await until(() => messages.length === 2);
+  assert.deepEqual(orderOf(messages), ['snapshot 0', 'board 3']);
+});
+
+test('a client over the send limit is not sent the board', { timeout: 20000 }, async (t) => {
+  let asOf = 0;
+  const store = { ...storeOf([]), getLeaderboard: async () => boardAt(asOf) };
+  const { hub, connect } = await startHub(t, { store, maxBufferedBytes: 64 * 1024 });
+  const { client, socket, messages } = await connect();
+  await until(() => messages.length === 1);
+  client._socket.pause();
+
+  // Loopback kernel buffers absorb several MB before anything queues in Node.
+  const pad = 'x'.repeat(256 * 1024);
+  while (socket.bufferedAmount <= 64 * 1024 && asOf < 400) {
+    hub.publishBall('demo', { seq: (asOf += 1), pad });
+    await delay(5);
+  }
+  assert.ok(socket.bufferedAmount > 64 * 1024);
+  await hub.publishLeaderboard('demo');
+
+  client._socket.resume();
+  await until(() => seqsOf(messages).includes(asOf) && socket.bufferedAmount === 0);
+  hub.publishBall('demo', { seq: asOf + 1 });
+  await until(() => seqsOf(messages).includes(asOf + 1));
+  assert.deepEqual(boardsOf(messages), []);
+});
+
+test('a failed board read is logged and never rejects', { timeout: 5000 }, async (t) => {
+  const failure = new Error('read failed');
+  const logged = [];
+  const store = { ...storeOf([]), getLeaderboard: () => Promise.reject(failure) };
+  const { hub, connect } = await startHub(t, {
+    store,
+    logger: { error: (...args) => logged.push(args) },
+  });
+  const { client, messages } = await connect();
+  await until(() => messages.length === 1);
+
+  await hub.publishLeaderboard('demo');
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0][1], failure);
+  assert.equal(client.readyState, WebSocket.OPEN);
+});

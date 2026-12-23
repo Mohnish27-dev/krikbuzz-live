@@ -1,4 +1,4 @@
-import { mapBallRow, mapMatchRow, mapPredictionRow, mapUserRow } from './db.js';
+import { mapBallRow, mapLeaderboardRow, mapMatchRow, mapPredictionRow, mapUserRow } from './db.js';
 import { BUCKETS, openOver, pointsFor, rejectionFor } from './predictions.js';
 
 function mapResultRow(row) {
@@ -35,12 +35,51 @@ function mapSummaryRow(row) {
   };
 }
 
+const BOARD_SIZE = 10;
+
+// Ties share a rank (1-1-3); name and id only fix the order in which tied fans are listed.
+// Returns the top rows, plus the row of $3 wherever it stands.
+const boardSql = `
+  WITH ranked AS (
+    SELECT p.user_id, u.name, SUM(p.points)::int AS points, COUNT(*)::int AS predictions,
+      RANK() OVER (ORDER BY SUM(p.points) DESC)::int AS rank
+    FROM predictions p JOIN users u ON u.id = p.user_id
+    WHERE p.match_id = $1 AND p.game_number = $2 AND p.status = 'scored'
+    GROUP BY p.user_id, u.name
+  ), listed AS (
+    SELECT *, ROW_NUMBER() OVER (ORDER BY rank, name, user_id)::int AS position,
+      COUNT(*) OVER ()::int AS players
+    FROM ranked
+  )
+  SELECT *, user_id = $3 AS is_me FROM listed
+  WHERE position <= $4 OR user_id = $3
+  ORDER BY position`;
+
+async function readBoard(client, matchId, game, userId = null) {
+  const { rows } = await client.query(boardSql, [matchId, game, userId, BOARD_SIZE]);
+  const me = rows.find((row) => row.is_me);
+  return {
+    game,
+    players: rows[0]?.players ?? 0,
+    entries: rows.filter((row) => row.position <= BOARD_SIZE).map(mapLeaderboardRow),
+    me: me ? mapLeaderboardRow(me) : null,
+  };
+}
+
+async function readLastGame(client, matchId, game) {
+  if (game < 1) return null;
+  const { players, entries } = await readBoard(client, matchId, game);
+  return { game, players, entries: entries.filter((entry) => entry.rank <= 3) };
+}
+
 // Runs inside the ball's transaction, so a crash can neither skip nor repeat it.
+// Returns true when it scored at least one prediction.
 async function settlePredictions(client, before, ball, nextMatch) {
   const overComplete = ball.kind === 'legal' && (before.legalBalls + 1) % 6 === 0;
   const inningsEnded = nextMatch.currentInnings !== before.currentInnings;
   // Most balls settle nothing and add no query.
-  if (!overComplete && !inningsEnded) return;
+  if (!overComplete && !inningsEnded) return false;
+  let scored = 0;
   const over = [before.id, ball.gameNumber, ball.innings, ball.overNumber];
 
   if (overComplete) {
@@ -51,13 +90,14 @@ async function settlePredictions(client, before, ball, nextMatch) {
     );
     // What each bucket earns, in BUCKETS order, so the rule lives only in JavaScript.
     const points = BUCKETS.map((bucket) => pointsFor(bucket, rows[0].runs));
-    await client.query(
+    const update = await client.query(
       `UPDATE predictions SET status = 'scored', scored_at = NOW(),
          points = CASE bucket WHEN '0-5' THEN $5::int WHEN '6-10' THEN $6::int ELSE $7::int END
        WHERE match_id = $1 AND game_number = $2 AND innings = $3 AND over_number = $4
          AND status = 'pending'`,
       [...over, ...points],
     );
+    scored = update.rowCount;
   }
 
   // What is still pending from this over onwards will never be completed.
@@ -69,6 +109,7 @@ async function settlePredictions(client, before, ball, nextMatch) {
       over,
     );
   }
+  return scored > 0;
 }
 
 async function insertPrediction(client, { userId, matchId, innings, over, bucket }) {
@@ -257,6 +298,33 @@ export function createPgStore(pool) {
       });
     },
 
+    // The current game's board, the last game's top 3 and, with a userId, that fan's row.
+    getLeaderboard(matchId, userId = null) {
+      return readSnapshot(matchId, async (client, match) => {
+        // A hung board read would hold its connection for ever, and a few would use up the
+        // pool. Only here: a full replay may rightly take longer.
+        await client.query("SET LOCAL statement_timeout = '5s'");
+        const { game, players, entries, me } = await readBoard(
+          client,
+          matchId,
+          match.currentGame,
+          userId,
+        );
+        const lastGame = await readLastGame(client, matchId, game - 1);
+        return { game, asOf: match.lastSeq, players, entries, lastGame, me };
+      });
+    },
+
+    async listPredictions(matchId, userId) {
+      const result = await pool.query(
+        `SELECT * FROM predictions WHERE user_id = $1 AND match_id = $2
+         ORDER BY game_number DESC, innings DESC, over_number DESC
+         LIMIT 50`,
+        [userId, matchId],
+      );
+      return result.rows.map(mapPredictionRow);
+    },
+
     // Returns { prediction } or { rejected: reason }.
     async createPrediction(input) {
       const client = await pool.connect();
@@ -321,9 +389,10 @@ export function createPgStore(pool) {
           ],
         );
 
-        await settlePredictions(client, currentMatch, ball, nextMatch);
+        const scored = await settlePredictions(client, currentMatch, ball, nextMatch);
+        const gameChanged = nextMatch.currentGame !== currentMatch.currentGame;
 
-        if (nextMatch.currentGame !== currentMatch.currentGame) {
+        if (gameChanged) {
           if (
             result?.gameNumber !== currentMatch.currentGame ||
             nextMatch.currentGame !== currentMatch.currentGame + 1
@@ -401,6 +470,7 @@ export function createPgStore(pool) {
           match: mapMatchRow(matchUpdate.rows[0]),
           result,
           commentaryJob: jobInsert.rows[0],
+          leaderboardChanged: scored || gameChanged,
         };
       } catch (error) {
         await client.query('ROLLBACK');

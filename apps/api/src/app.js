@@ -4,6 +4,7 @@ import express from 'express';
 import { matchScorecard, matchSummary } from './scorecard.js';
 import { SimulatorConflict } from './simulator.js';
 import {
+  allowAnonymous,
   createAuthMiddleware,
   hashPassword,
   requireRole,
@@ -39,6 +40,7 @@ export function createApp({
 } = {}) {
   const application = express();
   const requireAuth = createAuthMiddleware(jwtSecret);
+  const optionalAuth = allowAnonymous(requireAuth);
 
   application.use(createRequestLogger(logger));
   application.use(createCorsMiddleware(corsOrigins));
@@ -147,6 +149,22 @@ export function createApp({
       throw new HttpError(404, 'Match not found');
     }
     response.json({ balls: result.balls });
+  });
+
+  application.get('/api/matches/:id/leaderboard', optionalAuth, async (request, response) => {
+    requireStore();
+    const board = await store.getLeaderboard(request.params.id, request.user?.id);
+    if (!board) throw new HttpError(404, 'Match not found');
+    // `me` depends on the token, so a shared cache must not keep the answer.
+    response.set('Cache-Control', 'no-store').json(board);
+  });
+
+  application.get('/api/matches/:id/predictions', requireAuth, async (request, response) => {
+    requireStore();
+    const match = await store.getMatch(request.params.id);
+    if (!match) throw new HttpError(404, 'Match not found');
+    const predictions = await store.listPredictions(match.id, request.user.id);
+    response.set('Cache-Control', 'no-store').json({ predictions });
   });
 
   application.post('/api/matches/:id/predictions', requireAuth, async (request, response) => {

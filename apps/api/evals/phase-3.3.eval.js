@@ -4,105 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { DEMO_MATCH, createPool, runMigrations, seedDemoMatch } from '../src/db.js';
 import { applyDelivery } from '../src/engine.js';
-import { startSimulator } from '../src/simulator.js';
-import { createPgStore } from '../src/store.js';
-import { startServer } from './support.js';
-
-const url = process.env.TEST_DATABASE_URL;
-const options = { skip: url ? false : 'Set TEST_DATABASE_URL', timeout: 60_000 };
-
-const run = (runs) => ({ kind: 'legal', totalRuns: runs, batterRuns: runs, wicket: false });
-const wide = { kind: 'wide', totalRuns: 1, batterRuns: 0, wicket: false };
-const out = { kind: 'legal', totalRuns: 0, batterRuns: 0, wicket: true, dismissalKind: 'bowled' };
-
-let counter = 0;
-
-// A match of its own, a server, and a simulator that only bowls when told to.
-async function setup(t, { overs = 2, maxWickets = 10 } = {}) {
-  const pool = createPool(url);
-  const id = `eval-${process.pid}-${Date.now()}-${(counter += 1)}`;
-  let simulator;
-  t.after(async () => {
-    // The simulator holds a connection, so the pool cannot close before it stops.
-    await simulator?.stop();
-    await pool.query('DELETE FROM matches WHERE id = $1', [id]);
-    await pool.query('DELETE FROM users WHERE email LIKE $1', [`${id}-%`]);
-    await pool.end();
-  });
-  await runMigrations(pool);
-  await seedDemoMatch(pool, { ...DEMO_MATCH, id, oversPerInnings: overs, maxWickets });
-  const store = createPgStore(pool);
-  const { origin } = await startServer(t, { store });
-
-  let outcome;
-  function startBowling() {
-    simulator = startSimulator({
-      store,
-      matchId: id,
-      intervalMs: 3_600_000,
-      pickOutcome: () => outcome,
-      logger: { error() {}, warn() {} },
-    });
-  }
-  startBowling();
-
-  async function bowl(...outcomes) {
-    let tick;
-    for (const next of outcomes) {
-      outcome = next;
-      tick = await simulator.step();
-    }
-    return tick;
-  }
-
-  async function post(path, body, token) {
-    const response = await fetch(`http://${origin}/api/${path}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token && { Authorization: `Bearer ${token}` }),
-      },
-      body: JSON.stringify(body),
-    });
-    return { status: response.status, body: await response.json() };
-  }
-
-  async function signUp(count) {
-    const users = await Promise.all(
-      Array.from({ length: count }, async (_, i) => {
-        const email = `${id}-${(counter += 1)}@example.test`;
-        const { body } = await post('auth/signup', { email, password: 'password', name: `F${i}` });
-        return body;
-      }),
-    );
-    return users.map(({ token, user }) => ({
-      id: user.id,
-      token,
-      predict: (innings, over, bucket = '0-5') =>
-        post(`matches/${id}/predictions`, { innings, over, bucket }, token),
-    }));
-  }
-
-  async function stored(where = '') {
-    const { rows } = await pool.query(
-      `SELECT user_id::text AS fan, game_number AS game, innings, over_number AS over, bucket,
-         status, points
-       FROM predictions WHERE match_id = $1 ${where}
-       ORDER BY game_number, innings, over_number, user_id`,
-      [id],
-    );
-    return rows;
-  }
-
-  async function restart() {
-    await simulator.stop();
-    startBowling();
-  }
-
-  return { id, pool, store, post, signUp, stored, bowl, restart };
-}
+import { options, out, run, startMatch, wide } from './support.js';
 
 // Runs `action` just before the first statement that starts with `prefix`. It can wait, to
 // keep the ball's transaction open, or throw, as if the database had failed there.
@@ -118,7 +21,7 @@ function before(client, prefix, action) {
 // --- Correctness ---
 
 test('correctness: 10 for the bucket, 3 for either neighbour, 0 otherwise', options, async (t) => {
-  const { signUp, bowl, stored } = await setup(t, { overs: 4 });
+  const { signUp, bowl, stored } = await startMatch(t, { overs: 4 });
   const [low, middle, high] = await signUp(3);
   // Runs at each edge of the buckets, and the points for 0-5, 6-10 and 11+.
   const table = [
@@ -154,7 +57,7 @@ test('correctness: 10 for the bucket, 3 for either neighbour, 0 otherwise', opti
 });
 
 test('correctness: only the next over is open, all the way through a game', options, async (t) => {
-  const { signUp, bowl } = await setup(t, { overs: 2 });
+  const { signUp, bowl } = await startMatch(t, { overs: 2 });
   const fans = await signUp(9);
   const next = () => fans.pop();
   const status = async (innings, over) => (await next().predict(innings, over)).status;
@@ -191,7 +94,7 @@ test('correctness: only the next over is open, all the way through a game', opti
 });
 
 test('correctness: extras count, and only six legal balls complete an over', options, async (t) => {
-  const { signUp, bowl, stored } = await setup(t);
+  const { signUp, bowl, stored } = await startMatch(t);
   const [fan] = await signUp(1);
   await fan.predict(1, 1, '6-10');
   await bowl(wide, run(1), run(1), run(1), run(0), run(0), wide, wide);
@@ -202,7 +105,7 @@ test('correctness: extras count, and only six legal balls complete an over', opt
 });
 
 test('correctness: bad requests get clear 4xx answers and store nothing', options, async (t) => {
-  const { id, post, signUp, stored } = await setup(t);
+  const { id, post, signUp, stored } = await startMatch(t);
   const [fan] = await signUp(1);
   const good = { innings: 1, over: 1, bucket: '0-5' };
   const bad = [
@@ -236,7 +139,7 @@ test('correctness: bad requests get clear 4xx answers and store nothing', option
 // --- Edge cases ---
 
 test('edge: 30 simultaneous predictions from one fan store exactly one', options, async (t) => {
-  const { signUp, stored } = await setup(t);
+  const { signUp, stored } = await startMatch(t);
   const [fan] = await signUp(1);
   const buckets = ['0-5', '6-10', '11+'];
   const answers = await Promise.all(
@@ -251,7 +154,7 @@ test('edge: 30 simultaneous predictions from one fan store exactly one', options
 });
 
 test('edge: the database refuses a duplicate even without the API', options, async (t) => {
-  const { id, pool, signUp } = await setup(t);
+  const { id, pool, signUp } = await startMatch(t);
   const [fan] = await signUp(1);
   await fan.predict(1, 1);
   await assert.rejects(
@@ -268,7 +171,7 @@ test(
   'edge: a prediction sent while the first ball is being saved is refused',
   options,
   async (t) => {
-    const { id, pool, store, signUp, stored } = await setup(t);
+    const { id, pool, store, signUp, stored } = await startMatch(t);
     const [fan] = await signUp(1);
     const client = await pool.connect();
     const saving = Promise.withResolvers();
@@ -302,7 +205,7 @@ test(
 );
 
 test('edge: an over cut short is void, and so is one never played', options, async (t) => {
-  const { signUp, bowl, stored } = await setup(t, { maxWickets: 1 });
+  const { signUp, bowl, stored } = await startMatch(t, { maxWickets: 1 });
   const [first, second, third] = await signUp(3);
   await first.predict(1, 1, '0-5');
   await bowl(run(1), run(1));
@@ -322,7 +225,7 @@ test('edge: an over cut short is void, and so is one never played', options, asy
 });
 
 test('edge: a wicket on the sixth ball completes the over and is scored', options, async (t) => {
-  const { signUp, bowl, stored } = await setup(t, { maxWickets: 1 });
+  const { signUp, bowl, stored } = await startMatch(t, { maxWickets: 1 });
   const [first, second] = await signUp(2);
   await first.predict(1, 1, '0-5');
   await bowl(run(1), run(0));
@@ -339,7 +242,7 @@ test('edge: a wicket on the sixth ball completes the over and is scored', option
 
 // Failing only at COMMIT would not notice scoring that happens after it.
 test('edge: the last ball and its points are saved together or not at all', options, async (t) => {
-  const { id, pool, store, signUp, bowl, stored } = await setup(t);
+  const { id, pool, store, signUp, bowl, stored } = await startMatch(t);
   const [fan] = await signUp(1);
   await fan.predict(1, 1, '0-5');
   await bowl(...Array(5).fill(run(1)));
@@ -367,7 +270,7 @@ test('edge: the last ball and its points are saved together or not at all', opti
 });
 
 test('edge: a prediction that already has points is never scored again', options, async (t) => {
-  const { id, pool, signUp, bowl, stored } = await setup(t);
+  const { id, pool, signUp, bowl, stored } = await startMatch(t);
   const fans = await signUp(2);
   for (const fan of fans) await fan.predict(1, 1, '0-5');
   await pool.query(
@@ -383,7 +286,7 @@ test('edge: a prediction that already has points is never scored again', options
 // --- End to end ---
 
 test('end to end: fans play three random games through a simulator restart', options, async (t) => {
-  const { id, pool, signUp, stored, bowl, restart } = await setup(t, { maxWickets: 3 });
+  const { id, pool, signUp, stored, bowl, restart } = await startMatch(t, { maxWickets: 3 });
   const fans = await signUp(8);
   const buckets = ['0-5', '6-10', '11+'];
   // A fixed seed, so a failure can be repeated.

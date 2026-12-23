@@ -225,3 +225,18 @@ A new prediction returns 201 with `{ "prediction": { "matchId", "game", "innings
 The rules are in `apps/api/src/predictions.js` and the table is in migration `004_predictions.sql`, which the server applies when it starts. Servers that start together now take turns to migrate.
 
 The Phase 3.3 evals check database locking, so they need a PostgreSQL for tests. Create an empty database and set `TEST_DATABASE_URL` to its address before `npm run eval`. Without it they are skipped.
+
+## Phase 3.4 live leaderboard
+
+`GET /api/matches/:id/leaderboard` is public and returns `{ game, asOf, players, entries, lastGame, me }`. With a bearer token, `me` is the fan's own row, even outside the top 10. `GET /api/matches/:id/predictions` needs a token and returns the fan's own predictions, newest first, at most 50.
+
+| Topic       | Rule                                                                                                                        |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Total       | The sum of a fan's points in the current game. A fan is listed after their first scored prediction, even with 0 points.     |
+| Ties        | Equal points share a rank, 1-1-3. Name, then id, only fix the order in which tied fans are listed.                          |
+| Last game   | Its ranks 1 to 3 stay visible, because the next game starts at once.                                                        |
+| Live update | After a scored over or a new game, `/ws` sends `{ "type": "leaderboard", ... }` without `me` or `seq`. Balls are unchanged. |
+| Order       | `asOf` is the last ball the board includes. A client gets that ball first, and never an older board after a newer one.      |
+| Failure     | The board is read after the ball is sent and is not awaited, so a slow or failed read never holds up a ball.                |
+
+A lost PostgreSQL connection used to stop the whole server. The pool now handles it, and the next query opens a new connection.

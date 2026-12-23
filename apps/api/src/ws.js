@@ -81,7 +81,16 @@ export function attachWebSocketHub(
   }
 
   wss.on('connection', async (socket, request) => {
-    const entry = { socket, state: 'buffering', buffer: [], lastSentSeq: 0, closed: false };
+    const entry = {
+      socket,
+      state: 'buffering',
+      buffer: [],
+      lastSentSeq: 0,
+      closed: false,
+      // The newest board waiting to be sent, and the newest `asOf` this client was offered.
+      board: null,
+      boardAsOf: -1,
+    };
     let matchId = null;
     const leave = () => removeClient(matchId, entry);
     const markAlive = () => {
@@ -173,6 +182,7 @@ export function attachWebSocketHub(
 
       // Must follow the empty-buffer check with no await in between.
       entry.state = 'live';
+      sendBoard(entry);
     } catch (error) {
       logger.error?.(`WebSocket replay failed for "${matchId}":`, error);
       if (!entry.closed) {
@@ -212,7 +222,44 @@ export function attachWebSocketHub(
         }
         sendJson(entry.socket, message);
         entry.lastSentSeq = ball.seq;
+        sendBoard(entry);
       }
+    }
+  }
+
+  // Sends the waiting board once the client is live and has every ball the board includes.
+  // A read can see a ball that is committed but not published yet.
+  function sendBoard(entry) {
+    const { socket, board } = entry;
+    if (!board || entry.state !== 'live' || board.asOf > entry.lastSentSeq) return;
+    entry.board = null;
+    // A slow client goes without: the next ball drops it anyway.
+    if (socket.bufferedAmount <= maxBufferedBytes) sendJson(socket, board.message);
+  }
+
+  // Reads the board once for all subscribers. It never rejects: the simulator does not
+  // await it, and after a failure clients just keep the board they have.
+  async function publishLeaderboard(matchId) {
+    if (clientCount(matchId) === 0) return;
+    try {
+      const { game, asOf, players, entries, lastGame } = await store.getLeaderboard(matchId);
+      const message = JSON.stringify({
+        type: 'leaderboard',
+        game,
+        asOf,
+        players,
+        entries,
+        lastGame,
+      });
+      for (const entry of subscriptions.get(matchId) ?? []) {
+        // Reads can finish out of order: an older board never replaces a newer one.
+        if (asOf <= entry.boardAsOf) continue;
+        entry.boardAsOf = asOf;
+        entry.board = { asOf, message };
+        sendBoard(entry);
+      }
+    } catch (error) {
+      logger.error?.(`WebSocket leaderboard failed for "${matchId}":`, error);
     }
   }
 
@@ -253,5 +300,5 @@ export function attachWebSocketHub(
     return closing;
   }
 
-  return { wss, publishBall, clientCount, close };
+  return { wss, publishBall, publishLeaderboard, clientCount, close };
 }

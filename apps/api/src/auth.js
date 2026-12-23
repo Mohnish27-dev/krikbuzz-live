@@ -162,6 +162,14 @@ export function createAuthMiddleware(jwtSecret) {
   };
 }
 
+// For a public route that adds the caller's own data: no header is fine, a bad one is not.
+export function allowAnonymous(requireAuth) {
+  return (request, response, next) => {
+    if (request.headers.authorization === undefined) next();
+    else requireAuth(request, response, next);
+  };
+}
+
 export function requireRole(...allowedRoles) {
   return (request, response, next) => {
     if (!request.user) {

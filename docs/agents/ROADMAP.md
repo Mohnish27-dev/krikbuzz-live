@@ -47,12 +47,12 @@ Reconnect → read last sequence → buffer live deliveries → fetch missed rec
 
 APIs: `POST /api/matches/:id/predictions`, `GET /api/matches/:id/leaderboard`
 
-- [ ] Total points calculation
-- [ ] User rankings
-- [ ] Tie-handling rules
-- [ ] Current-user position
-- [ ] Live leaderboard updates
-- [ ] Prediction history
+- [x] Total points calculation
+- [x] User rankings
+- [x] Tie-handling rules
+- [x] Current-user position
+- [x] Live leaderboard updates
+- [x] Prediction history
 
 ## Phase 3.5: Redis integration (groundwork for G1)
 

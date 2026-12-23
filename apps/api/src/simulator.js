@@ -78,6 +78,8 @@ export function startSimulator({
 
     // Publish strictly AFTER the DB transaction has committed.
     hub?.publishBall(matchId, committed.ball);
+    // Not awaited, so a slow board read never holds up the next ball. It never rejects.
+    if (committed.leaderboardChanged) hub?.publishLeaderboard?.(matchId);
 
     const tickInfo = {
       seq: committed.ball.seq,

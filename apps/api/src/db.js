@@ -15,7 +15,14 @@ export function createPool(connectionString) {
   if (!connectionString) {
     throw new Error('DATABASE_URL is required to create a PostgreSQL pool');
   }
-  return new Pool({ connectionString });
+  const pool = new Pool({ connectionString });
+  // pg emits 'error' when a connection is lost, for example in a database restart, and an
+  // 'error' nobody listens to ends the process. The pool reports idle connections itself.
+  pool.on('error', (error) => console.error('Idle PostgreSQL connection lost:', error.message));
+  // A connection in use reports to its client. Nothing to do there: its running or next
+  // query rejects, the caller handles that, and the pool discards the client on release.
+  pool.on('connect', (client) => client.on('error', () => {}));
+  return pool;
 }
 
 export async function runMigrations(pool) {
@@ -149,6 +156,17 @@ export function mapPredictionRow(row) {
     status: row.status,
     points: row.points,
     createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
+  };
+}
+
+// Only these fields: a board is public, so no other user column may reach it.
+export function mapLeaderboardRow(row) {
+  return {
+    rank: row.rank,
+    userId: String(row.user_id),
+    name: row.name,
+    points: row.points,
+    predictions: row.predictions,
   };
 }
 
