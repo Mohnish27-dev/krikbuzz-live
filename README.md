@@ -177,6 +177,25 @@ When a game ends, the simulator immediately starts the next one. The scorecard k
 
 This phase also fixes two remote crashes: a long unknown `matchId`, and a malformed frame from a rejected connection.
 
-Run `npm run eval` for the acceptance evals. They need Chromium, as described for `npm run test:web`.
+Run `npm run eval` for the acceptance evals of every phase. They need Chromium, as described for `npm run test:web`.
 
 - **AI usage:** Claude Code planned, wrote, reviewed and tested this phase using the agents in `.claude/agents`. `docs/agents/LESSONS.md` records the mistakes found.
+
+## Phase 3.2 missed-ball recovery
+
+A fan always gets every ball, in order, without having to do anything. The page keeps the last ball it applied (`match.lastSeq` in `apps/web/src/useMatch.js`) and sends it as `since` when it reconnects.
+
+**Server.** `catchUp` in `apps/api/src/ws.js` handles both a new connection and a gap. It holds live balls in a buffer, reads the missing ones from PostgreSQL, sends them in order, sends the buffer and goes live. If a ball was saved but never broadcast, the next broadcast reveals the gap and the server fills it.
+
+**Browser.** Browsers cannot see WebSocket pings, so silence is the only sign of a dead connection.
+
+| Situation                             | What the viewer sees                                                                                  |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| No message for 15 seconds             | Nothing. The page opens a new connection and the badge stays `Live`. This also covers a paused match. |
+| The new connection is silent for 5 s  | `Reconnecting`, then retries after 2, 4, 8 and up to 30 seconds.                                      |
+| The connection closes or goes offline | `Reconnecting` at once.                                                                               |
+| Back online, or the page is reopened  | An immediate retry, and the waits start again from 2 seconds.                                         |
+| Several balls were missed             | One update to the current score. Old balls and FOUR, SIX or OUT flashes are not replayed.             |
+| Retry is pressed during an outage     | The real score stays on screen.                                                                       |
+
+A connection that dies without any signal can show `Live` with an old score for up to about 20 seconds.

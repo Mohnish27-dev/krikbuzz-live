@@ -21,15 +21,15 @@ Endpoint: `/ws?matchId=demo&since=42`
 
 Reconnect → read last sequence → buffer live deliveries → fetch missed records → replay → flush buffer in order → resume live.
 
-- [ ] Store last processed sequence number
-- [ ] Detect connection loss
-- [ ] Reconnect using `since`
-- [ ] Buffer incoming deliveries during replay
-- [ ] Fetch missed deliveries
-- [ ] Replay in ascending order
-- [ ] Remove duplicate events
-- [ ] Resume live broadcasting
-- [ ] Recover any sequence gaps
+- [x] Store last processed sequence number
+- [x] Detect connection loss
+- [x] Reconnect using `since`
+- [x] Buffer incoming deliveries during replay
+- [x] Fetch missed deliveries
+- [x] Replay in ascending order
+- [x] Remove duplicate events
+- [x] Resume live broadcasting
+- [x] Recover any sequence gaps
 
 ## Phase 3.3: Prediction engine
 

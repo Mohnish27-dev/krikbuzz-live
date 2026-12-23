@@ -115,50 +115,72 @@ export function attachWebSocketHub(
     entry.lastSentSeq = since;
     addClient(matchId, entry);
 
-    // 2. Read committed snapshot H and all rows with since < seq <= H.
-    let replay;
+    // 2. Replay from storage, then go live. The snapshot is only sent here.
+    await catchUp(matchId, entry, { sendSnapshot: true });
+  });
+
+  // True if buffered balls skip a seq above readUpTo: that ball may have been committed
+  // after the read and never published, so it is worth reading again.
+  function hasUnreadGap(balls, lastSentSeq, readUpTo) {
+    let previous = lastSentSeq;
+    for (const { seq } of balls) {
+      if (seq > previous + 1 && seq > readUpTo + 1) return true;
+      previous = Math.max(previous, seq);
+    }
+    return false;
+  }
+
+  // Sends a buffering client everything after its last seq, then makes it live. Used on
+  // connect and to recover a gap. It never rejects: publishBall does not await it.
+  async function catchUp(matchId, entry, { sendSnapshot = false } = {}) {
+    const { socket } = entry;
     try {
-      replay = await store.getSnapshotAndBallsSince(matchId, since);
+      for (;;) {
+        // Already published before this read, so asking again cannot find more below it,
+        // even if storage is behind. Without this a rewound database causes endless reads.
+        const published = entry.buffer.reduce((max, ball) => Math.max(max, ball.seq), 0);
+        // Read committed snapshot H and all rows with lastSentSeq < seq <= H.
+        const replay = await store.getSnapshotAndBallsSince(matchId, entry.lastSentSeq);
+
+        if (entry.closed || socket.readyState !== WebSocket.OPEN) return;
+        if (!replay) {
+          removeClient(matchId, entry);
+          // Fixed text: ws throws on a reason over 123 bytes, and matchId is client input.
+          socket.close(1008, 'Unknown matchId');
+          return;
+        }
+
+        // Send snapshot, replay rows, then live events buffered meanwhile, deduplicating.
+        // New events keep being buffered until the buffer is empty, so order is preserved.
+        if (sendSnapshot) {
+          sendJson(
+            socket,
+            JSON.stringify({ type: 'snapshot', match: replay.match, seq: replay.highestSeq }),
+          );
+          sendSnapshot = false;
+        }
+
+        if (!(await sendReplay(entry, replay.balls))) return;
+        while (entry.buffer.length > 0) {
+          const buffered = entry.buffer.sort((a, b) => a.seq - b.seq);
+          const readUpTo = Math.max(published, replay.highestSeq);
+          if (hasUnreadGap(buffered, entry.lastSentSeq, readUpTo)) break;
+          entry.buffer = [];
+          if (!(await sendReplay(entry, buffered))) return;
+        }
+        if (entry.buffer.length === 0) break;
+      }
+
+      // Must follow the empty-buffer check with no await in between.
+      entry.state = 'live';
     } catch (error) {
       logger.error?.(`WebSocket replay failed for "${matchId}":`, error);
       if (!entry.closed) {
-        leave();
+        removeClient(matchId, entry);
         socket.close(1011, 'Replay query failed');
       }
-      return;
     }
-
-    if (entry.closed || socket.readyState !== WebSocket.OPEN) {
-      return;
-    }
-    if (!replay) {
-      leave();
-      // Fixed text: ws throws on a reason over 123 bytes, and matchId is client input.
-      socket.close(1008, 'Unknown matchId');
-      return;
-    }
-
-    // 3. Send snapshot, replay rows, then live events buffered meanwhile, deduplicating.
-    // New events keep being buffered until the buffer is empty, so order is preserved.
-    sendJson(
-      socket,
-      JSON.stringify({
-        type: 'snapshot',
-        match: replay.match,
-        seq: replay.highestSeq,
-      }),
-    );
-
-    if (!(await sendReplay(entry, replay.balls))) return;
-    while (entry.buffer.length > 0) {
-      const buffered = entry.buffer.sort((a, b) => a.seq - b.seq);
-      entry.buffer = [];
-      if (!(await sendReplay(entry, buffered))) return;
-    }
-
-    // Must follow the empty-buffer check with no await in between.
-    entry.state = 'live';
-  });
+  }
 
   function publishBall(matchId, ball) {
     const set = subscriptions.get(matchId);
@@ -179,6 +201,13 @@ export function attachWebSocketHub(
         if (entry.socket.bufferedAmount > maxBufferedBytes) {
           removeClient(matchId, entry);
           entry.socket.terminate();
+          continue;
+        }
+        // A ball in between was never published to this client: read it from storage.
+        if (ball.seq > entry.lastSentSeq + 1) {
+          entry.state = 'buffering';
+          entry.buffer.push(ball);
+          catchUp(matchId, entry);
           continue;
         }
         sendJson(entry.socket, message);

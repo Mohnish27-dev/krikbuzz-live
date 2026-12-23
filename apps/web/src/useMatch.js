@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { advance, preview, previewBall } from './cricket.js';
 
 export async function request(path, options = {}) {
@@ -12,35 +12,66 @@ export async function request(path, options = {}) {
   return data;
 }
 
+// Browsers cannot see WebSocket pings, so silence is the only sign of a dead connection.
+// Balls arrive every 2.5 s, but a paused simulator is silent too: a live connection that
+// goes quiet is replaced without telling the viewer, who is only warned if that fails.
+const CONNECT_MS = 10_000;
+const LIVE_MS = 15_000;
+const REPLACE_MS = 5000;
+
 export function useMatch(id) {
   const [state, setState] = useState(null);
   const [status, setStatus] = useState('Connecting');
-  const [attempt, retry] = useState(0);
+  const retryNow = useRef(null);
   useEffect(() => {
     let active = true,
       socket,
-      timer,
-      simulation,
-      deadline;
+      retryTimer,
+      watchdog,
+      simulation;
     let current = null,
+      live = false,
+      heardAt = 0,
       failures = 0,
       refresh = false;
     const path = 'matches/' + encodeURIComponent(id);
-    function publish(next) {
-      current = next;
-      setState(next);
-    }
     function reconnect() {
       if (!active) return;
-      clearTimeout(deadline);
       setStatus(current ? 'Reconnecting' : 'Preview');
       if (!current && !simulation) {
         setState(preview());
         simulation = setInterval(() => setState((previous) => previewBall(previous)), 5000);
       }
-      timer = setTimeout(connect, Math.min(30000, 2000 * 2 ** failures++) + Math.random() * 800);
+      retryTimer = setTimeout(
+        connect,
+        Math.min(30000, 2000 * 2 ** failures++) + Math.random() * 800,
+      );
     }
-    async function connect() {
+    // close() on a dead network can take minutes to report back, so stop listening first.
+    function hangUp() {
+      clearTimeout(watchdog);
+      live = false;
+      if (!socket) return;
+      socket.onmessage = socket.onclose = null;
+      socket.close();
+      socket = null;
+    }
+    function drop() {
+      hangUp();
+      reconnect();
+    }
+    // The status stays as it is, unless the new connection fails too.
+    function replace() {
+      hangUp();
+      connect(REPLACE_MS);
+    }
+    function watch(ms) {
+      clearTimeout(watchdog);
+      watchdog = setTimeout(() => (live ? replace() : drop()), ms);
+    }
+    async function connect(patience = CONNECT_MS) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
       try {
         if (!current || refresh) {
           const { match } = await request(path);
@@ -53,74 +84,90 @@ export function useMatch(id) {
           clearInterval(simulation);
           simulation = null;
           refresh = false;
-          publish({
+          current = {
             match,
             gameBalls: balls.filter(
               (b) => b.gameNumber === match.currentGame && b.seq <= match.lastSeq,
             ),
             recentResults: match.lastResult ? [match.lastResult] : [],
-          });
+          };
+          setState(current);
           setStatus('Connecting');
         }
         const url = new URL('/ws', location.href);
         url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
         url.search = new URLSearchParams({ matchId: id, since: current.match.lastSeq });
         socket = new WebSocket(url);
-        deadline = setTimeout(() => socket.close(), 10000);
+        heardAt = Date.now();
+        watch(patience);
         let high;
         socket.onmessage = ({ data }) => {
-          if (!active || socket.readyState !== WebSocket.OPEN) return;
+          heardAt = Date.now();
           try {
             const event = JSON.parse(data);
             // Snapshot precedes replay. Keep our cursor until the missing balls have arrived.
             if (event.type === 'snapshot') {
               high = event.seq;
               if (high < current.match.lastSeq) throw new Error('Match reset');
-            } else if (event.type === 'ball') publish(advance(current, event));
+            } else if (event.type === 'ball') {
+              // A ball went missing on a live connection: a new one replays it.
+              if (live && event.seq > current.match.lastSeq + 1) return replace();
+              current = advance(current, event);
+            }
+            // Paint a catch-up once, so the score does not race through old balls.
             if (current.match.lastSeq >= high) {
-              clearTimeout(deadline);
+              live = true;
               failures = 0;
+              setState(current);
               setStatus('Live');
             }
+            watch(live ? LIVE_MS : patience);
           } catch {
             refresh = true;
-            socket.close();
+            drop();
           }
         };
-        socket.onclose = reconnect;
+        socket.onclose = drop;
       } catch {
         reconnect();
       }
     }
-    connect();
-    // A mobile browser may suspend a background connection without a close event.
-    let hiddenAt = Date.now();
-    const resume = () => {
-      if (document.visibilityState === 'hidden') hiddenAt = Date.now();
-      else if (Date.now() - hiddenAt > 15000 && socket?.readyState === WebSocket.OPEN) {
-        socket.onclose = null;
-        socket.close();
-        clearTimeout(deadline);
-        setStatus('Connecting');
-        connect();
-      }
+    function offline() {
+      if (socket) drop();
+    }
+    // The network or the viewer is back: do not sit out the backoff, and do not trust a
+    // socket that was silent while a phone had the page suspended.
+    function wake() {
+      failures = 0;
+      if (retryTimer) connect();
+      else if (socket?.readyState === WebSocket.OPEN && Date.now() - heardAt > LIVE_MS) replace();
+    }
+    function show() {
+      if (document.visibilityState === 'visible') wake();
+    }
+    // The Retry button keeps the score on screen, and joins an attempt already in flight.
+    retryNow.current = () => {
+      // A click can land just after the connection came back.
+      if (!live) setStatus('Connecting');
+      wake();
     };
-    document.addEventListener('visibilitychange', resume);
+    connect();
+    window.addEventListener('offline', offline);
+    window.addEventListener('online', wake);
+    document.addEventListener('visibilitychange', show);
     return () => {
       active = false;
-      clearTimeout(timer);
-      clearTimeout(deadline);
+      clearTimeout(retryTimer);
+      hangUp();
       clearInterval(simulation);
-      socket?.close();
-      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('online', wake);
+      document.removeEventListener('visibilitychange', show);
     };
-  }, [id, attempt]);
+  }, [id]);
   return {
     state,
     status,
-    retry: () => {
-      setStatus('Connecting');
-      retry((n) => n + 1);
-    },
+    retry: () => retryNow.current(),
   };
 }

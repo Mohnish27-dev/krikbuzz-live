@@ -5,7 +5,8 @@ Hackathon project. The owner must be able to explain every line that ships.
 - **Never run `git commit`, `git push`, or anything that changes history or the index.** The owner does this.
 - Work on one roadmap phase at a time. Stop after each phase so the owner can review and commit it.
 - When the spec, `ARCHITECTURE.md` and the code disagree, or two designs have different user-visible behaviour, ask the owner. Do not pick silently.
-- `ARCHITECTURE.md` holds the API contract and the decisions already made. Read it before designing.
+- `docs/GUIDELINES.md` holds the organiser's contract and marking scheme. It wins over every other document.
+- `ARCHITECTURE.md` holds the decisions already made. Read it before designing.
 - Read `docs/agents/LESSONS.md` before starting work. It lists mistakes not to repeat.
 
 ## Code style

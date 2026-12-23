@@ -290,3 +290,184 @@ test(
     assert.equal(hub.clientCount('demo'), 0);
   },
 );
+
+// Answers each read with the next response, and records the seq it was asked from.
+function scriptedStore(...responses) {
+  const reads = [];
+  return {
+    reads,
+    async getSnapshotAndBallsSince(matchId, since) {
+      reads.push(since);
+      // Running out means an unexpected read, so a retry loop fails instead of spinning.
+      if (responses.length === 0) throw new Error('unexpected read');
+      return responses.shift();
+    },
+  };
+}
+const rowsUpTo = (highestSeq, ...seqs) => ({
+  match,
+  highestSeq,
+  balls: seqs.map((seq) => ({ seq })),
+});
+const snapshotsOf = (messages) => messages.filter((m) => m.type === 'snapshot').length;
+
+test(
+  'a gap is filled from storage in order, ahead of newer balls',
+  { timeout: 5000 },
+  async (t) => {
+    const read = Promise.withResolvers();
+    const store = scriptedStore(rowsUpTo(0), read.promise);
+    const { hub, connect } = await startHub(t, { store });
+    const { client, messages } = await connect();
+    await until(() => messages.length === 1);
+
+    for (const seq of [1, 3, 4, 3, 5]) hub.publishBall('demo', { seq });
+    read.resolve(rowsUpTo(3, 2, 3));
+    await until(() => seqsOf(messages).includes(5) || client.readyState !== WebSocket.OPEN);
+    hub.publishBall('demo', { seq: 6 });
+    await until(() => seqsOf(messages).includes(6) || client.readyState !== WebSocket.OPEN);
+
+    assert.deepEqual(seqsOf(messages), [1, 2, 3, 4, 5, 6]);
+    assert.equal(snapshotsOf(messages), 1);
+    assert.deepEqual(store.reads, [0, 1]);
+  },
+);
+
+test('contiguous, duplicate and older balls do not read storage', { timeout: 5000 }, async (t) => {
+  const store = scriptedStore(rowsUpTo(0));
+  const { hub, connect } = await startHub(t, { store });
+  const { messages } = await connect();
+  await until(() => messages.length === 1);
+
+  for (const seq of [1, 2, 2, 1, 3]) hub.publishBall('demo', { seq });
+  await until(() => seqsOf(messages).includes(3));
+
+  assert.deepEqual(seqsOf(messages), [1, 2, 3]);
+  assert.deepEqual(store.reads, [0]);
+});
+
+test('a failed gap read closes only that client with 1011', { timeout: 5000 }, async (t) => {
+  const store = scriptedStore(rowsUpTo(0), rowsUpTo(2));
+  const { hub, connect } = await startHub(t, { store });
+  const behind = await connect();
+  await until(() => behind.messages.length === 1);
+  const current = await connect('?matchId=demo&since=2');
+  await until(() => current.messages.length === 1);
+
+  // A gap for the first client only. The store has no response left, so its read throws.
+  hub.publishBall('demo', { seq: 3 });
+
+  assert.equal(await behind.clientClosed, 1011);
+  assert.equal(hub.clientCount('demo'), 1);
+  hub.publishBall('demo', { seq: 4 });
+  await until(() => seqsOf(current.messages).includes(4));
+  assert.deepEqual(seqsOf(current.messages), [3, 4]);
+});
+
+test(
+  'a ball missing from storage is skipped without a retry loop',
+  { timeout: 5000 },
+  async (t) => {
+    const store = scriptedStore(rowsUpTo(0), rowsUpTo(2));
+    const { hub, connect } = await startHub(t, { store });
+    const { client, messages } = await connect();
+    await until(() => messages.length === 1);
+
+    hub.publishBall('demo', { seq: 1 });
+    hub.publishBall('demo', { seq: 3 });
+    hub.publishBall('demo', { seq: 4 });
+    await until(() => seqsOf(messages).includes(4) || client.readyState !== WebSocket.OPEN);
+
+    assert.deepEqual(seqsOf(messages), [1, 3, 4]);
+    assert.deepEqual(store.reads, [0, 1]);
+  },
+);
+
+test('a gap among balls buffered during a read is read again', { timeout: 5000 }, async (t) => {
+  const read = Promise.withResolvers();
+  const store = scriptedStore(read.promise, rowsUpTo(3, 2, 3));
+  const { hub, connect } = await startHub(t, { store });
+  const { client, messages } = await connect();
+
+  // Ball 2 is committed after the read and never published; only ball 3 is.
+  hub.publishBall('demo', { seq: 3 });
+  read.resolve(rowsUpTo(1, 1));
+  await until(() => seqsOf(messages).includes(3) || client.readyState !== WebSocket.OPEN);
+
+  assert.deepEqual(seqsOf(messages), [1, 2, 3]);
+  assert.equal(snapshotsOf(messages), 1);
+  assert.deepEqual(store.reads, [0, 1]);
+});
+
+test(
+  'a client that leaves or overflows during gap recovery is removed',
+  { timeout: 5000 },
+  async (t) => {
+    const read = Promise.withResolvers();
+    const store = scriptedStore(rowsUpTo(0), rowsUpTo(0), read.promise, read.promise);
+    const { hub, connect } = await startHub(t, { store, maxBufferedEvents: 3 });
+    const leaver = await connect();
+    await until(() => leaver.messages.length === 1);
+    const stayer = await connect();
+    await until(() => stayer.messages.length === 1);
+
+    hub.publishBall('demo', { seq: 2 });
+    leaver.client.close();
+    await leaver.serverClosed;
+    assert.equal(hub.clientCount('demo'), 1);
+    for (const seq of [3, 4, 5]) hub.publishBall('demo', { seq });
+    assert.equal(hub.clientCount('demo'), 0);
+    read.resolve(rowsUpTo(5, 1, 2, 3, 4, 5));
+
+    assert.equal(await stayer.clientClosed, 1013);
+    assert.deepEqual(seqsOf(stayer.messages), []);
+  },
+);
+
+test(
+  'a client ahead of the server receives nothing until the sequence passes it',
+  { timeout: 5000 },
+  async (t) => {
+    const store = scriptedStore(rowsUpTo(2));
+    const { hub, connect } = await startHub(t, { store });
+    const { messages } = await connect('?matchId=demo&since=5');
+    await until(() => messages.length === 1);
+
+    for (const seq of [3, 4, 5, 6]) hub.publishBall('demo', { seq });
+    await until(() => seqsOf(messages).includes(6));
+
+    assert.deepEqual(seqsOf(messages), [6]);
+    assert.deepEqual(store.reads, [5]);
+  },
+);
+
+test('storage behind the published balls is read only once', { timeout: 5000 }, async (t) => {
+  const store = scriptedStore(rowsUpTo(1, 1), rowsUpTo(1));
+  const { hub, connect } = await startHub(t, { store });
+  const { client, messages } = await connect();
+  await until(() => seqsOf(messages).includes(1));
+
+  hub.publishBall('demo', { seq: 3 });
+  hub.publishBall('demo', { seq: 4 });
+  await until(() => seqsOf(messages).includes(4) || client.readyState !== WebSocket.OPEN);
+  hub.publishBall('demo', { seq: 5 });
+  await until(() => seqsOf(messages).includes(5) || client.readyState !== WebSocket.OPEN);
+
+  assert.deepEqual(seqsOf(messages), [1, 3, 4, 5]);
+  assert.deepEqual(store.reads, [0, 1]);
+});
+
+test('an old buffered ball does not cause another read', { timeout: 5000 }, async (t) => {
+  const read = Promise.withResolvers();
+  const store = scriptedStore(read.promise);
+  const { hub, connect } = await startHub(t, { store });
+  const { client, messages } = await connect('?matchId=demo&since=5');
+
+  hub.publishBall('demo', { seq: 3 });
+  hub.publishBall('demo', { seq: 6 });
+  read.resolve(rowsUpTo(2));
+  await until(() => seqsOf(messages).includes(6) || client.readyState !== WebSocket.OPEN);
+
+  assert.deepEqual(seqsOf(messages), [6]);
+  assert.deepEqual(store.reads, [5]);
+});
