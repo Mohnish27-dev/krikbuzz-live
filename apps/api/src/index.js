@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
 import { createPool, runMigrations, seedAdminUser, seedDemoMatch } from './db.js';
 import { validateEnv } from './env.js';
+import { createRelay } from './relay.js';
 import { createPgStore } from './store.js';
 import { startSimulator } from './simulator.js';
 import { attachWebSocketHub } from './ws.js';
@@ -41,13 +42,16 @@ const app = createApp({
 });
 const server = http.createServer(app);
 const hub = store ? attachWebSocketHub(server, { store, path: '/ws' }) : null;
+// Takes the simulator's events to our own fans and, through Redis, to the other instances.
+const relay = store && config.redisUrl ? createRelay({ hub, url: config.redisUrl }) : null;
+console.log(`Redis fan-out is ${relay ? 'on' : 'off'}`);
 
 server.listen(config.port, () => {
   console.log(`Krikbuzz API listening on port ${config.port}`);
   if (store) {
     simulator = startSimulator({
       store,
-      hub,
+      hub: relay ?? hub,
       matchId: 'demo',
       intervalMs: config.simulatorIntervalMs,
       onTick: ({ seq, gameNumber, innings, commitMs, actualGapMs }) => {
@@ -63,6 +67,7 @@ server.listen(config.port, () => {
 async function shutdown(signal) {
   console.log(`Received ${signal}; shutting down...`);
   if (simulator) await simulator.stop().catch(console.error);
+  if (relay) await relay.close();
   if (hub) await hub.close();
   await new Promise((resolve) => server.close(resolve));
   if (pool) await pool.end();

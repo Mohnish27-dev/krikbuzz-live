@@ -144,6 +144,28 @@ test('validateEnv parses valid config and rejects invalid values', () => {
   );
 });
 
+test('validateEnv accepts only a Redis URL in REDIS_URL and never repeats it', () => {
+  assert.equal(validateEnv({}).redisUrl, null);
+  assert.equal(validateEnv({ REDIS_URL: '  ' }).redisUrl, null);
+  for (const url of ['redis://localhost:6379', 'rediss://:hunter2@cache.example:6380/0']) {
+    assert.equal(validateEnv({ REDIS_URL: ` ${url} ` }).redisUrl, url);
+  }
+  const refused = [
+    'http://:hunter2@cache.example',
+    'hunter2 is not a url',
+    'redis://cache.example/hunter2',
+    'redis://cache.example/0/hunter2',
+    'redis://:hunter2%zz@cache.example',
+    'redis://hunter2%E0%A4%A@cache.example',
+  ];
+  for (const url of refused) {
+    assert.throws(
+      () => validateEnv({ REDIS_URL: url }),
+      (error) => error.message.startsWith('Invalid REDIS_URL') && !/hunter2/.test(error.stack),
+    );
+  }
+});
+
 test('hashPassword and verifyPassword use random salts and validate securely', async () => {
   const hash1 = await hashPassword('StrongPass123!');
   const hash2 = await hashPassword('StrongPass123!');

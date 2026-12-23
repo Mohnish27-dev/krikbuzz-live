@@ -45,10 +45,37 @@ function parseDatabaseUrl(raw) {
   return trimmed;
 }
 
+// The URL can hold a password, so no message may include it.
+function parseRedisUrl(raw) {
+  if (raw === undefined || String(raw).trim() === '') return null;
+  const trimmed = String(raw).trim();
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Invalid REDIS_URL: must be a valid Redis connection URL');
+  }
+  if (parsed.protocol !== 'redis:' && parsed.protocol !== 'rediss:') {
+    throw new Error('Invalid REDIS_URL: protocol must be redis:// or rediss://');
+  }
+  // The same two things the library refuses, caught here so the message names the setting.
+  if (parsed.pathname.length > 1 && Number.isNaN(Number(parsed.pathname.slice(1)))) {
+    throw new Error('Invalid REDIS_URL: the path must be a database number');
+  }
+  try {
+    decodeURIComponent(parsed.username);
+    decodeURIComponent(parsed.password);
+  } catch {
+    throw new Error('Invalid REDIS_URL: bad percent-encoding in the user name or password');
+  }
+  return trimmed;
+}
+
 export function validateEnv(env = process.env) {
   const nodeEnv = env.NODE_ENV ?? 'development';
   const port = parsePort(env.PORT, 3000);
   const databaseUrl = parseDatabaseUrl(env.DATABASE_URL);
+  const redisUrl = parseRedisUrl(env.REDIS_URL);
   const simulatorIntervalMs = parsePositiveInt(
     'SIMULATOR_INTERVAL_MS',
     env.SIMULATOR_INTERVAL_MS,
@@ -92,6 +119,7 @@ export function validateEnv(env = process.env) {
     nodeEnv,
     port,
     databaseUrl,
+    redisUrl,
     simulatorIntervalMs,
     corsOrigins,
     jwtSecret: rawJwtSecret,
