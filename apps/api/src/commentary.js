@@ -25,7 +25,7 @@ const LINK = /[a-z]\.[a-z]|www|http/i;
 const QUOTED = /^['’]|['’]$/;
 
 // A pattern that finds any of these words or phrases, given in lower case.
-const words = (list) =>
+export const words = (list) =>
   new RegExp(
     `\\b(?:${list
       .trim()
@@ -33,24 +33,32 @@ const words = (list) =>
       .join('|')})\\b`,
   );
 
-// Never allowed: numbers, and what we do not store (history, reviews, shots, fielding).
-const NEVER = words(`
+export const NUMBER_WORDS = `
   zero, nil, nought, one, two, three, five, seven, eight, nine, ten, eleven, twelve, \\w+teen,
   twenty, thirty, forty, fifty, sixty, seventy, eighty, ninety, hundred, thousand, dozen,
   single, singles, double, doubles, triple, couple, pair, brace, duck, ton, century, centuries,
-  hat trick, hattrick, once, twice, thrice, first, second, third, fourth, fifth, sixth,
-  fours, sixes, boundaries,
+  hat trick, hattrick, once, twice, thrice, first, second, third, fourth, fifth, sixth
+`;
+
+// What we do not store: history, reviews, shots, fielding.
+export const UNSTORED_WORDS = `
   free hit, review, reviews, reviewed, drs, appeal, appeals, drop, drops, dropped, milestone,
-  record, records, win, wins, won, winning, winner, victory, match, chase, target, last, final,
-  again, another, back to back, in a row, streak, consecutive, maiden, partnership,
-  cover, covers, point, mid on, mid off, midwicket, mid wicket, slip, slips, gully, long on,
-  long off, long leg, fine leg, square, leg side, off side, on side, deep, backward, keeper,
-  wicketkeeper, sweeper, fielder, fielders, straight, down the ground,
+  record, records, last, final, again, another, back to back, in a row, streak, consecutive,
+  maiden, cover, covers, point, mid on, mid off, midwicket, mid wicket, slip, slips, gully,
+  long on, long off, long leg, fine leg, square, leg side, off side, on side, deep, backward,
+  keeper, wicketkeeper, sweeper, fielder, fielders, straight, down the ground,
   drive, drives, driven, pull, pulls, pulled, sweep, sweeps, swept, hook, hooks, hooked, cut,
   cuts, edge, edges, edged, flick, flicks, flicked, loft, lofts, lofted, yorker, bouncer,
   full toss, spin, pace, seam, swing, swings, nick, nicks, nicked, glove, gloves, pad, pads,
   helmet, blow, miss, misses, missed, beaten, crowd, shout, shouts, survive, survives, survived,
   not out, run out, behind, opening over, opener, openers, personal best, golden
+`;
+
+// Never allowed. The second group are words about more than this one ball.
+const NEVER = words(`
+  ${NUMBER_WORDS}, ${UNSTORED_WORDS},
+  fours, sixes, boundaries, win, wins, won, winning, winner, victory, match, chase, target,
+  partnership
 `);
 
 // Allowed only on a ball they are true of.
@@ -114,27 +122,31 @@ const NAMES = words(
     .toLowerCase(),
 );
 
-function hasPlaceholdersOnce(line) {
-  const found = line.match(/\{[^{}]*\}/g) ?? [];
-  const rest = line.replace(/\{(batter|bowler|result)\}/g, '');
-  return found.sort().join() === '{batter},{bowler},{result}' && !/[{}]/.test(rest);
+// `text` as the model wrote it, `own` as ownWords returns it.
+export const holdsName = (text, own) =>
+  NAMES.test(own) || FIRST_NAMES.test(own) || INVENTED_NAME.test(text);
+
+// The model's own words in lower case, with hyphens and punctuation turned into single spaces
+// and each placeholder into "|". Undefined unless the line is short plain text holding each of
+// the placeholders (given in alphabetical order) exactly once.
+export function ownWords(text, placeholders) {
+  if (text.length > MAX_LENGTH) return undefined;
+  if (!PLAIN.test(text) || LINK.test(text) || QUOTED.test(text)) return undefined;
+  const found = text.match(/\{[^{}]*\}/g) ?? [];
+  if (found.sort().join() !== placeholders.map((name) => `{${name}}`).join()) return undefined;
+  if (/[{}]/.test(text.replace(/\{[^{}]*\}/g, ''))) return undefined;
+  return text
+    .replace(/\{\w+\}/g, '|')
+    .toLowerCase()
+    .replace(/[^a-z|]+/g, ' ');
 }
 
 // The finished commentary, or undefined when the model's line cannot be trusted.
 export function checkLine(line, ball) {
   if (typeof line !== 'string') return undefined;
   const text = line.trim().replace(/…/g, '...');
-  if (text.length > MAX_LENGTH) return undefined;
-  if (!PLAIN.test(text) || LINK.test(text) || QUOTED.test(text)) return undefined;
-  if (!hasPlaceholdersOnce(text)) return undefined;
-
-  // The model's own words, with hyphens and punctuation turned into single spaces.
-  const own = text
-    .replace(/\{\w+\}/g, '|')
-    .toLowerCase()
-    .replace(/[^a-z|]+/g, ' ');
-  if (NEVER.test(own) || NAMES.test(own) || FIRST_NAMES.test(own) || INVENTED_NAME.test(text))
-    return undefined;
+  const own = ownWords(text, ['batter', 'bowler', 'result']);
+  if (own === undefined || NEVER.test(own) || holdsName(text, own)) return undefined;
   if (CLAIMS.some(([pattern, isTrue]) => pattern.test(own) && !isTrue(ball))) return undefined;
 
   const values = { batter: ball.batterName, bowler: ball.bowlerName, result: resultText(ball) };

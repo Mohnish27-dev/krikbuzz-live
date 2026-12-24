@@ -16,10 +16,12 @@ import { Hero, Crease, Scorecard, Feed } from './Score';
 import { Ask } from './Ask';
 import { Chat } from './Chat';
 import { Predict } from './Predict';
+import { LatestSummary, Summaries } from './Summary';
 import { Board } from './Board';
 import { request, useMatch } from './useMatch';
 import { useFan } from './useFan';
 import { useCommentary } from './useCommentary';
+import { useSummaries } from './useSummaries';
 import { cardFor, short } from './cricket';
 import '@fontsource-variable/dm-sans';
 import './styles.css';
@@ -134,6 +136,8 @@ function Centre({ id, live, tab, navigate, account, expired, expire, signIn }) {
   });
   // Here and not in the feed, so that lines pushed while another tab is open are kept.
   const lines = useCommentary({ id, state, joined, subscribe });
+  const innings = useSummaries({ id, joined, subscribe });
+  const scorecardHeading = useRef(null);
   const prediction = <Predict play={play} details={tab === 2} expired={expired} signIn={signIn} />;
   const board = <Board play={play} userId={account?.id} />;
   const feed = <Feed balls={gameBalls} card={card} lines={lines} />;
@@ -164,7 +168,11 @@ function Centre({ id, live, tab, navigate, account, expired, expire, signIn }) {
       <div key={tab} className="columns">
         <div className="stack">
           {tab === 0 && <Crease card={card} open={() => navigate(1)} />}
-          {tab === 1 && <Scorecard key={match.currentGame} card={card} />}
+          {tab === 0 && <LatestSummary summaries={innings.summaries} />}
+          {tab === 1 && (
+            <Scorecard key={match.currentGame} card={card} heading={scorecardHeading} />
+          )}
+          {tab === 1 && <Summaries {...innings} heading={scorecardHeading} />}
           {tab === 2 && prediction}
           {tab === 3 && board}
           {tab === 4 && (

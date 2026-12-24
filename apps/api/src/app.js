@@ -205,6 +205,14 @@ export function createApp({
     response.set('Cache-Control', 'no-store').json({ commentary });
   });
 
+  application.get('/api/matches/:id/summaries', async (request, response) => {
+    requireStore();
+    const match = await store.getMatch(request.params.id);
+    if (!match) throw new HttpError(404, 'Match not found');
+    const summaries = await store.listSummaries(match.id);
+    response.set('Cache-Control', 'no-store').json({ summaries });
+  });
+
   application.get('/api/matches/:id/leaderboard', optionalAuth, async (request, response) => {
     requireStore();
     const board = await store.getLeaderboard(request.params.id, request.user?.id);

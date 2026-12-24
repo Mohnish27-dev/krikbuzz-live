@@ -668,24 +668,74 @@ function runCheck(env) {
   });
 }
 
-test('ai:check reports each provider and sets the exit code', { timeout: 30_000 }, async (t) => {
-  const fake = await fakeProvider(t, { body: gatewayBody(GOOD) }, { status: 401 });
+test('ai:check checks every feature and sets the exit code', { timeout: 30_000 }, async (t) => {
+  const good = {
+    moderation: { abusive: false },
+    commentary: { line: '{bowler} to {batter}: {result}.' },
+    ask: { intent: 'at_crease', player: 'none' },
+    summary: {
+      highlights: ['total', 'fours', 'dots'].map((fact) => ({ fact, line: 'Note: {fact}.' })),
+    },
+  };
+  let answers = good;
+  let status = 200;
+  const fake = await fakeProvider(t, (response) => {
+    const feature = fake.requests.at(-1).body.response_format.json_schema.name;
+    response.writeHead(status);
+    response.end(JSON.stringify(gatewayBody(JSON.stringify(answers[feature]))));
+  });
   const env = {
     AI_FALLBACK_URL: `${fake.url}/v1`,
     AI_FALLBACK_API_KEY: GATEWAY_KEY,
     AI_FALLBACK_MODEL: 'w/model',
   };
-  const good = await runCheck(env);
-  assert.equal(good.code, 0);
-  assert.match(good.stdout, /^gateway w\/model ok, \d+ ms, tokens 20 in, 5 out/);
-  const bad = await runCheck(env);
-  assert.equal(bad.code, 1);
-  assert.match(bad.stdout, /failed: rejected \(HTTP 401\)/);
-  assert.ok(!bad.stdout.includes(GATEWAY_KEY));
+  const features = Object.keys(good);
+  // The outcome printed for each feature, in order.
+  const outcomes = ({ stdout }) =>
+    [...stdout.matchAll(/^gateway w\/model (\w+) (.+?), \d+ ms, tokens \d+ in, \d+ out$/gm)].map(
+      (line) => `${line[1]} ${line[2]}`,
+    );
+
+  const passed = await runCheck(env);
+  assert.equal(passed.code, 0);
+  assert.deepEqual(
+    outcomes(passed),
+    features.map((feature) => `${feature} ok`),
+  );
+  assert.match(passed.stdout, /moderation ok, \d+ ms, tokens 20 in, 5 out/);
+  assert.equal(fake.requests.length, 4, 'one request for each feature');
+
+  // Each answer is judged by its own feature's checks.
+  const bad = {
+    moderation: { abusive: 'no' },
+    commentary: { line: 'No placeholders.' },
+    ask: { intent: 'made_up', player: 'none' },
+    summary: { highlights: good.summary.highlights.slice(0, 2) },
+  };
+  for (const broken of features) {
+    answers = { ...good, [broken]: bad[broken] };
+    const failed = await runCheck(env);
+    assert.equal(failed.code, 1, broken);
+    assert.deepEqual(
+      outcomes(failed),
+      features.map((feature) => `${feature} ${feature === broken ? 'failed: bad-output' : 'ok'}`),
+    );
+  }
+
+  status = 401;
+  const refused = await runCheck(env);
+  assert.equal(refused.code, 1);
+  assert.deepEqual(
+    outcomes(refused),
+    features.map((feature) => `${feature} failed: rejected (HTTP 401)`),
+  );
+  assert.ok(!refused.stdout.includes(GATEWAY_KEY) && !refused.stdout.includes(fake.url));
+
+  const sent = fake.requests.length;
   const none = await runCheck({});
   assert.equal(none.code, 1);
   assert.match(none.stdout, /No AI provider is configured/);
-  assert.equal(fake.requests.length, 2);
+  assert.equal(fake.requests.length, sent);
 });
 
 // Creates and drops a database, so it only ever runs on a server meant for tests.

@@ -68,6 +68,8 @@ Any sentence the AI writes about live data must name the match or innings it des
 
 When a number check runs on a sentence that carries a label such as "Match 1", the check must ignore the label's number without treating that number as a fact. Found in Phase 4.4.
 
+When a server value already states a result, such as a win or a loss, forbid the AI from saying anything about that result in its own words. Allowing words only "where the fact supports them" needs a rule for every direction of the result. In Phase 4.5 the server's fact was true, but the AI wrote "a win by 9 wickets" for a failed chase. If a guarantee is ever needed, the server must write the sentences and the model may only choose among them.
+
 ## Wrong assumptions
 
 Do not treat `bufferedAmount` shrinking as proof that a WebSocket client is alive, because it only drops when a whole batched write completes. Use the send callback, which shows the data has left the process. It does not prove the client received it. The orchestrator's Phase 3.1 brief made this assumption, and the worker replaced it with the send callback.
@@ -88,7 +90,7 @@ Request and refusal formats of the real AI provider and gateway are checked only
 
 When another machine's clock decides when something happens, poll for the change instead of waiting an exact time. An eval waited exactly 10.2 s for a ten-second limit and failed, because the Redis clock in WSL runs about 4% slow. The orchestrator made this assumption in Phase 4.1.
 
-A connection that goes silent without closing raises no error, so every long-lived connection needs a silence limit longer than its longest normal quiet spell. In Phase 4.3 the queue worker hung for good on one. Also check a library's default reconnect strategy, because it may give up after a timeout. Found in Phase 4.3.
+A connection that goes silent without closing raises no error, so every long-lived connection needs a silence limit longer than its longest normal quiet spell. In Phase 4.3 the queue worker hung for good on one. Also check a library's default reconnect strategy, because it may give up after a timeout. Found in Phase 4.3. A queue connection that is silent only because its workers are busy is not dead, so a silence limit must not read that quiet as an outage. In Phase 4.5 such a limit logged false outages.
 
 Do not assume a nullable `anyOf` in a JSON schema is accepted by every AI provider. Use a plain enum with a "none" value, and check the result again on the server. Found in Phase 4.4.
 
@@ -129,4 +131,10 @@ When a fallback gives the same answer as the primary, each test must also check 
 Replace test stand-ins with the real server before review. Two workers built the server and the page at the same time, and the page's browser tests kept using stand-in routes after the real server existed. They passed with the server's chat code deleted. The verifier found this as a blocking defect in Phase 4.1.
 
 Give page loading its own long limit, separate from the feature's limits. An eval failed once in three runs from a page-load timeout in Phase 4.4. Require clean repeat runs rather than explaining a failure away.
+
+An eval must count only the requests made by the feature under test, not every request on a shared AI path. A new feature on that path broke an older phase's eval, which counted every AI request. Found in Phase 4.5.
+
+A browser test that checks that something has not happened yet must wait a short, deadlined interval before it asserts. A check made at once can pass before the wrong behaviour has had time to happen. Found in Phase 4.5.
+
+When several phases sit in one working tree, they can be committed separately only with one patch per phase, built and proven in a clone first. `git apply` prints nothing on success, so running it a second time looks like a failure. Give the owner one phase's commands at a time. Found in Phase 4.5.
 

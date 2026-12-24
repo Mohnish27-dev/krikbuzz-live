@@ -276,7 +276,7 @@ One service, `apps/api/src/ai.js`, answers every AI request. Gemini is asked fir
 | `AI_FALLBACK_URL`, `AI_FALLBACK_API_KEY`, `AI_FALLBACK_MODEL` | The gateway. Set all three or none. The URL ends before `/chat/completions`.     |
 | `GEMINI_DAILY_LIMIT`, `AI_FALLBACK_DAILY_LIMIT`               | Optional requests a day, counted from midnight Pacific time like Google's quota. |
 
-Run `npm run ai:check` after changing a key. It sends one harmless request to each provider and says which one fails. A wrong Gemini key may show only here and in the usage page, not in the server log.
+Run `npm run ai:check` after changing a key. It sends each provider one harmless request for each AI feature and says which ones fail. A wrong Gemini key may show only here and in the usage page, not in the server log.
 
 | Topic     | Rule                                                                                                                                                             |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -358,3 +358,19 @@ Top scorer, most wickets, sixes, boundaries and strike rate cover both innings o
 | The AI is needed but unavailable                                   | 503. The suggested questions still work, because they need no AI. |
 
 The code is in `apps/api/src/ask.js` and `apps/web/src/Ask.jsx`.
+
+## Phase 4.5 AI innings summary
+
+When an innings ends, fans get a card with three highlights. It appears on the Live tab, and the last four are on the Scorecard tab. Each card names its match and innings, because the next innings starts at once.
+
+| Step       | What happens                                                                                                                                                                                                                                                                            |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Detect  | The ball that ends an innings also adds a row to `innings_summaries`, in the same transaction. An innings can be neither missed nor counted twice.                                                                                                                                      |
+| 2. Collect | The server works out up to eleven facts from the stored balls: total, top scorer, quickest scoring, most wickets, fours, sixes, best over, extras, best partnership, dot balls and result.                                                                                              |
+| 3. Write   | The AI picks three of them and writes one sentence for each, with `{fact}` where the fact goes. The server fills it in.                                                                                                                                                                 |
+| 4. Check   | Exactly three different facts. A sentence with a number, a name or a word about winning, losing or the chase is refused, and so are claims the chosen fact does not support. Word lists cannot catch every invented phrase. If one sentence fails, the whole answer is asked for again. |
+| 5. Send    | Saved once, then sent as `{ "type": "summary", "summary": { ... } }`. `GET /api/matches/:id/summaries` returns the newest four.                                                                                                                                                         |
+
+It shares the commentary queue, so it needs Redis and an AI provider, retries the same way and gives up after five unusable answers. The AI chooses the facts, so the card of a second innings does not always say who won.
+
+The code is in `apps/api/src/summary.js`, and in `Summary.jsx` and `useSummaries.js` in `apps/web/src`.

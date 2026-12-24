@@ -16,8 +16,18 @@ function isChatMessage(chat, matchId) {
 
 const isCommentary = (line) => Number.isInteger(line?.seq) && typeof line.text === 'string';
 
-// Carries the simulator's, the chat's and the commentary's events to the other API instances. It has the hub's
-// publish functions. PostgreSQL holds every ball and message, so nothing lost here is gone:
+const isSummary = (summary) =>
+  [summary?.game, summary?.innings, summary?.runs, summary?.wickets, summary?.seq].every(
+    Number.isInteger,
+  ) &&
+  typeof summary.team === 'string' &&
+  typeof summary.overs === 'string' &&
+  Array.isArray(summary.highlights) &&
+  summary.highlights.length === 3 &&
+  summary.highlights.every((line) => typeof line === 'string');
+
+// Carries the simulator's, the chat's and the AI's events to the other API instances. It has
+// the hub's publish functions. PostgreSQL holds every ball and message, so nothing lost here is gone:
 // the other hub recovers a ball on the next one, and a chat message is in the history.
 export function createRelay({ hub, url, logger = console }) {
   // Redis also sends us our own events; this is how they are recognised.
@@ -52,7 +62,7 @@ export function createRelay({ hub, url, logger = console }) {
   function receive(message, channel) {
     if (closed) return;
     try {
-      const { from, type, ball, message: chat, line } = JSON.parse(message);
+      const { from, type, ball, message: chat, line, summary } = JSON.parse(message);
       if (from === instanceId) return;
       const matchId = channel.slice(CHANNEL_PREFIX.length);
       if (type === 'leaderboard') {
@@ -63,6 +73,8 @@ export function createRelay({ hub, url, logger = console }) {
         hub.publishChat(matchId, chat);
       } else if (type === 'commentary' && isCommentary(line)) {
         hub.publishCommentary(matchId, line);
+      } else if (type === 'summary' && isSummary(summary)) {
+        hub.publishSummary(matchId, summary);
       } else {
         logger.warn?.(`Dropped a malformed Redis event on "${channel}"`);
       }
@@ -144,6 +156,10 @@ export function createRelay({ hub, url, logger = console }) {
     publishCommentary(matchId, line) {
       hub.publishCommentary(matchId, line);
       send(matchId, { type: 'commentary', line });
+    },
+    publishSummary(matchId, summary) {
+      hub.publishSummary(matchId, summary);
+      send(matchId, { type: 'summary', summary });
     },
     async close() {
       closed = true;

@@ -155,8 +155,8 @@ Supported: highest run scorer, most wickets, sixes hit, required run rate, runs 
 
 ## Phase 4.5: AI innings summary (G2)
 
-- [ ] Detect innings completion
-- [ ] Collect verified statistics
-- [ ] Generate exactly three highlights
-- [ ] Validate factual information
-- [ ] Display innings summary
+- [x] Detect innings completion
+- [x] Collect verified statistics
+- [x] Generate exactly three highlights
+- [x] Validate factual information
+- [x] Display innings summary

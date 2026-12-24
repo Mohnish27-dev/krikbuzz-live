@@ -716,6 +716,7 @@ test('a database outage in the sweep is logged once', needsRedis, async (t) => {
       if (broken) throw Object.assign(new Error('password in here'), { code: '57P01' });
       return [];
     },
+    listPendingSummaries: async () => [],
   };
   const logger = collectingLogger();
   const commentary = createCommentary({
@@ -746,7 +747,10 @@ test('a worker whose connections go silent recovers', needsBoth, async (t) => {
 });
 
 test('closing while Redis comes back leaves no connection open', needsRedis, async (t) => {
-  const store = { listPendingCommentary: async () => [] };
+  const store = {
+    listPendingCommentary: async () => [],
+    listPendingSummaries: async () => [],
+  };
   const prefix = prefixFor(t);
   // BullMQ may be reconnecting when it is closed, so many are closed at different moments.
   async function closeDuringOutage(_, i) {
@@ -788,7 +792,7 @@ test('closing does not wait for a Redis that is not there', LIMIT, async (t) => 
   });
   for (const url of ['redis://127.0.0.1:1', `redis://127.0.0.1:${silent.address().port}`]) {
     const commentary = createCommentary({
-      store: { listPendingCommentary: async () => [] },
+      store: { listPendingCommentary: async () => [], listPendingSummaries: async () => [] },
       redisUrl: url,
       logger: null,
     });

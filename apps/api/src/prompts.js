@@ -73,6 +73,55 @@ export function commentaryPrompt(ball) {
   };
 }
 
+export const SUMMARY_EXAMPLES = [
+  'What stood out in this innings: {fact}.',
+  'A big part of the story: {fact}.',
+  '{fact}, and that deserves a mention.',
+];
+
+export function summaryPrompt(facts) {
+  const ids = facts.map((fact) => fact.id);
+  return {
+    system: [
+      'You write the three highlights of a finished cricket innings.',
+      'The input is a JSON object. Its "facts" are true statements, each with an "id".',
+      'Choose the three facts that matter most, each a different one, and write one sentence',
+      'for each. Every sentence uses the placeholder {fact} exactly once, spelled exactly like',
+      "that. It is replaced by the fact's words, so write a sentence that reads well with them.",
+      'Never write a name, a team, a number or a number word (not even "one" or "first"), and',
+      'do not repeat the fact in your own words: {fact} says it.',
+      'Add nothing the chosen fact does not say: no shots, fielding, earlier games or records,',
+      'and nothing about winning, losing, the chase or the target, even when the fact is the result.',
+      'Write each sentence in 20 to 160 characters of plain English, with no quotes or markdown.',
+      `Examples that suit every fact: ${SUMMARY_EXAMPLES.join(' | ')}`,
+      // Many gateways ignore the schema, so the shape is stated here too.
+      'Reply with only this JSON, with exactly three entries:',
+      '{"highlights": [{"fact": "an id", "line": "..."}]}.',
+    ].join(' '),
+    input: JSON.stringify({ facts: facts.map(({ id, text }) => ({ id, fact: text })) }),
+    // No minItems or maxItems: strict modes may refuse them, and the server counts.
+    schema: {
+      type: 'object',
+      properties: {
+        highlights: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { fact: { type: 'string', enum: ids }, line: { type: 'string' } },
+            required: ['fact', 'line'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['highlights'],
+      additionalProperties: false,
+    },
+    schemaName: 'summary',
+    // Three sentences, and the little thinking a model may do before them.
+    maxOutputTokens: 600,
+  };
+}
+
 export function askPrompt(question, players, intents) {
   return {
     system: [

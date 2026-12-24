@@ -5,6 +5,7 @@ import {
   mapMatchRow,
   mapPredictionRow,
   mapUserRow,
+  formatOvers,
 } from './db.js';
 import { CHAT_LIMIT, CHAT_WINDOW_MS } from './limiter.js';
 import { BUCKETS, openOver, pointsFor, rejectionFor } from './predictions.js';
@@ -43,6 +44,30 @@ function mapSummaryRow(row) {
   };
 }
 
+// The public shape of the innings summaries in `from`, newest first. The score is added up
+// from the innings' own balls.
+const inningsSummarySql = (from) => `
+  SELECT s.game_number, s.innings, s.team, s.final_seq, s.highlights,
+    SUM(b.total_runs)::int AS runs,
+    COUNT(*) FILTER (WHERE b.wicket)::int AS wickets,
+    COUNT(*) FILTER (WHERE b.kind = 'legal')::int AS legal_balls
+  FROM ${from} s JOIN balls b USING (match_id, game_number, innings)
+  GROUP BY s.game_number, s.innings, s.team, s.final_seq, s.highlights
+  ORDER BY s.final_seq DESC`;
+
+function mapInningsSummary(row) {
+  return {
+    game: row.game_number,
+    innings: row.innings,
+    team: row.team,
+    runs: row.runs,
+    wickets: row.wickets,
+    overs: formatOvers(row.legal_balls),
+    highlights: row.highlights,
+    seq: row.final_seq,
+  };
+}
+
 // Google's daily quotas reset at midnight Pacific time. Takes an SQL expression for the
 // instant, so that a test can ask about fixed ones.
 export const pacificDay = (instant) => `(${instant} AT TIME ZONE 'America/Los_Angeles')::date`;
@@ -52,6 +77,7 @@ const PACIFIC_DAY = pacificDay('NOW()');
 const BOARD_SIZE = 10;
 const CHAT_HISTORY = 50;
 const COMMENTARY_HISTORY = 1000;
+const SUMMARY_HISTORY = 4;
 
 // $2 is the window in milliseconds. clock_timestamp is read after the row lock is held.
 const chatWindowStart = "clock_timestamp() - $2 * INTERVAL '1 millisecond'";
@@ -483,6 +509,84 @@ export function createPgStore(pool) {
       return rows.reverse();
     },
 
+    // The stored innings, how far its summary is, and for a second innings the result; or null.
+    async getSummaryJob(matchId, game, innings) {
+      const key = [matchId, game, innings];
+      const { rows } = await quickQuery(
+        `SELECT status FROM innings_summaries
+         WHERE match_id = $1 AND game_number = $2 AND innings = $3`,
+        key,
+      );
+      if (!rows[0]) return null;
+      const balls = await quickQuery(
+        `SELECT * FROM balls WHERE match_id = $1 AND game_number = $2 AND innings = $3
+         ORDER BY seq`,
+        key,
+      );
+      const result =
+        innings === 2
+          ? await quickQuery(
+              'SELECT * FROM game_results WHERE match_id = $1 AND game_number = $2',
+              [matchId, game],
+            )
+          : null;
+      return {
+        status: rows[0].status,
+        balls: balls.rows.map(mapBallRow),
+        result: mapResultRow(result?.rows[0]),
+      };
+    },
+
+    // Returns the summary to publish, or null when the innings already has one.
+    async saveSummary(matchId, game, innings, highlights) {
+      const { rows } = await quickQuery(
+        `WITH saved AS (
+           UPDATE innings_summaries SET status = 'done', highlights = $4, updated_at = NOW()
+           WHERE match_id = $1 AND game_number = $2 AND innings = $3 AND status <> 'done'
+           RETURNING *
+         ) ${inningsSummarySql('saved')}`,
+        // As text: pg would send a JavaScript array as a PostgreSQL array, not as JSON.
+        [matchId, game, innings, JSON.stringify(highlights)],
+      );
+      return rows[0] ? mapInningsSummary(rows[0]) : null;
+    },
+
+    // Counts an unusable answer. At `limit` the innings is given up for good.
+    async rejectSummary(matchId, game, innings, limit) {
+      await quickQuery(
+        `UPDATE innings_summaries SET attempts = attempts + 1, updated_at = NOW(),
+           status = CASE WHEN attempts + 1 >= $4 THEN 'failed' ELSE status END
+         WHERE match_id = $1 AND game_number = $2 AND innings = $3 AND status = 'pending'`,
+        [matchId, game, innings, limit],
+      );
+    },
+
+    // Newest first, and like commentary nothing older than an hour.
+    async listPendingSummaries(minAgeMs, limit) {
+      const { rows } = await quickQuery(
+        `SELECT match_id, game_number, innings FROM innings_summaries
+         WHERE status = 'pending' AND created_at > NOW() - INTERVAL '1 hour'
+           AND created_at <= NOW() - $1 * INTERVAL '1 millisecond'
+         ORDER BY created_at DESC, final_seq DESC LIMIT $2`,
+        [minAgeMs, limit],
+      );
+      return rows.map((row) => ({
+        matchId: row.match_id,
+        game: row.game_number,
+        innings: row.innings,
+      }));
+    },
+
+    // The newest finished summaries, newest first.
+    async listSummaries(matchId) {
+      const { rows } = await pool.query(
+        inningsSummarySql(`(SELECT * FROM innings_summaries
+          WHERE match_id = $1 AND status = 'done' ORDER BY final_seq DESC LIMIT $2)`),
+        [matchId, SUMMARY_HISTORY],
+      );
+      return rows.map(mapInningsSummary);
+    },
+
     // Adds one attempt. The sums happen in SQL, so attempts at the same time are all counted.
     async recordAiUsage({ provider, model, feature, failed, inputTokens, outputTokens }) {
       await quickQuery(
@@ -531,7 +635,8 @@ export function createPgStore(pool) {
     },
 
     // Locks the match row, increments last_seq, inserts the delivery, settles
-    // predictions, updates the match snapshot, and enqueues a commentary job in ONE transaction.
+    // predictions, updates the match snapshot, and enqueues a commentary job (and, when the
+    // ball ends an innings, a summary) in ONE transaction.
     async commitNextBall(matchId, buildNext, owner = null) {
       const client = owner ?? (await pool.connect());
       try {
@@ -645,6 +750,15 @@ export function createPgStore(pool) {
             nextMatch.legacyDismissals,
           ],
         );
+
+        if (nextMatch.currentInnings !== currentMatch.currentInnings) {
+          // A conflict must never stop the ball.
+          await client.query(
+            `INSERT INTO innings_summaries (match_id, game_number, innings, team, final_seq)
+             VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
+            [matchId, ball.gameNumber, ball.innings, currentMatch.teamBatting, nextSeq],
+          );
+        }
 
         const jobInsert = await client.query(
           `INSERT INTO commentary_jobs (match_id, seq, status)

@@ -279,18 +279,29 @@ test('e2e: npm run ai:check reports a working and a failing provider', LIMIT, as
     AI_FALLBACK_API_KEY: GATEWAY_KEY,
     AI_FALLBACK_MODEL: 'any-model',
   };
-  for (const [answer, code] of [
-    [clean, 0],
-    [{ status: 401, raw: {} }, 1],
+  // One good answer for each feature, told apart by the shape it asks for.
+  const highlights = ['total', 'fours', 'dots'].map((fact) => ({ fact, line: 'Noted: {fact}.' }));
+  const good = ({ body }) => {
+    const shape = JSON.stringify(body.response_format);
+    if (/abusive/.test(shape)) return clean;
+    if (/highlights/.test(shape)) return { json: { highlights } };
+    if (/intent/.test(shape)) return { json: { intent: 'score', player: 'none' } };
+    return { json: { line: '{bowler} to {batter}: {result}.' } };
+  };
+  for (const [answer, code, word] of [
+    [good, 0, 'ok'],
+    [() => ({ status: 401, raw: {} }), 1, 'failed'],
   ]) {
-    const fake = await startFakeAi(t, () => answer);
+    const fake = await startFakeAi(t, answer);
     const child = spawn(process.execPath, [script], { env: { ...env, AI_FALLBACK_URL: fake.url } });
     let output = '';
     child.stdout.on('data', (data) => (output += data));
     child.stderr.on('data', (data) => (output += data));
     const [exit] = await once(child, 'exit');
     assert.equal(exit, code, output);
-    assert.match(output, /gateway/);
+    for (const feature of ['moderation', 'commentary', 'ask', 'summary']) {
+      assert.match(output, new RegExp(`gateway any-model ${feature} ${word}`));
+    }
     assert.ok(!output.includes(GATEWAY_KEY));
   }
 });

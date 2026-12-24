@@ -331,13 +331,13 @@ export function Crease({ card, open }) {
   );
 }
 
-export function Scorecard({ card }) {
+export function Scorecard({ card, heading }) {
   const [first, select] = useState(false);
   const c = (first && card.previousInnings) || card;
   return (
     <section className="panel">
       <div className="heading row">
-        <h2>
+        <h2 ref={heading} tabIndex={-1}>
           <Table2 />
           Scorecard
         </h2>

@@ -1,12 +1,14 @@
-// Writes commentary in the background. PostgreSQL commentary_jobs says what is left to do;
-// BullMQ only carries the work, so losing Redis loses nothing.
+// Writes commentary and innings summaries in the background. PostgreSQL (commentary_jobs and
+// innings_summaries) says what is left to do; BullMQ only carries the work, so losing Redis
+// loses nothing.
 import { Queue, Worker } from 'bullmq';
 import { createClient } from 'redis';
 import { AiUnavailable } from './ai.js';
 import { checkLine } from './commentary.js';
-import { commentaryPrompt } from './prompts.js';
+import { commentaryPrompt, summaryPrompt } from './prompts.js';
 import { AiError } from './providers.js';
 import { errorCode, openConnection, RETRY_MS } from './redis.js';
+import { checkHighlights, inningsFacts } from './summary.js';
 
 const QUEUE = 'commentary';
 const CONCURRENCY = 3;
@@ -14,7 +16,7 @@ const CONCURRENCY = 3;
 // longer silence means that the connection is dead.
 const SILENCE_MS = 30_000;
 const SWEEP_LIMIT = 50;
-// After this many answers that failed the checks, a ball goes without a line.
+// After this many answers that failed the checks, a ball or innings goes without.
 const MAX_BAD_ANSWERS = 5;
 
 // The model did answer, but with something we will not show. An outage is not this.
@@ -40,11 +42,13 @@ function outageLog(logger, failingText, workingText) {
   };
 }
 
-// publish(matchId, { seq, text }) is called once for each line, after it is saved.
+// publish(matchId, { seq, text }) is called once for each line, and publishSummary(matchId,
+// summary) once for each innings summary, after it is saved.
 export function createCommentary({
   store,
   ai,
   publish,
+  publishSummary,
   redisUrl,
   logger = console,
   prefix = 'krikbuzz',
@@ -114,12 +118,11 @@ export function createCommentary({
     copies.push(copy);
     return copy;
   };
-  const worker = new Worker(QUEUE, writeLine, {
-    ...shared,
-    connection: workerClient,
-    concurrency: CONCURRENCY,
-    runRetryDelay: RETRY_MS,
-  });
+  const worker = new Worker(
+    QUEUE,
+    ({ name, data }) => (name === 'summary' ? writeSummary(data) : writeLine(data)),
+    { ...shared, connection: workerClient, concurrency: CONCURRENCY, runRetryDelay: RETRY_MS },
+  );
   worker.on('error', redisError);
   // A job that went all the way through proves that Redis works again.
   worker.on('completed', () => redis.ok());
@@ -136,24 +139,29 @@ export function createCommentary({
     }
   }
 
-  async function writeLine({ data: { matchId, seq } }) {
+  // The model's answer. reject() counts one that we will not show.
+  async function askAi(request, reject) {
+    try {
+      return (await ai.generate(request)).value;
+    } catch (error) {
+      if (!closed && isBadAnswer(error)) await useStore(reject);
+      throw error;
+    }
+  }
+
+  async function writeLine({ matchId, seq }) {
     const job = await useStore(() => store.getCommentaryJob(matchId, seq));
     if (!job || job.status === 'done' || job.status === 'failed') return;
-    let text;
-    try {
-      ({ value: text } = await ai.generate({
+    const text = await askAi(
+      {
         feature: 'commentary',
         prompt: commentaryPrompt(job.ball),
         validate: (answer) => checkLine(answer?.line, job.ball),
         timeoutMs: 6000,
         deadlineMs: 15_000,
-      }));
-    } catch (error) {
-      if (!closed && isBadAnswer(error)) {
-        await useStore(() => store.rejectCommentary(matchId, seq, MAX_BAD_ANSWERS));
-      }
-      throw error;
-    }
+      },
+      () => store.rejectCommentary(matchId, seq, MAX_BAD_ANSWERS),
+    );
     if (closed) return;
     // Only the run that saved the line publishes it.
     if (await useStore(() => store.saveCommentary(matchId, seq, text))) {
@@ -161,26 +169,52 @@ export function createCommentary({
     }
   }
 
-  async function add(matchId, seq) {
-    // While Redis is away the ball waits in PostgreSQL for a sweep.
+  async function writeSummary({ matchId, game, innings }) {
+    const job = await useStore(() => store.getSummaryJob(matchId, game, innings));
+    if (!job || job.status === 'done' || job.status === 'failed') return;
+    const facts = inningsFacts(job.balls, job.result);
+    const highlights = await askAi(
+      {
+        feature: 'summary',
+        prompt: summaryPrompt(facts),
+        validate: (answer) => checkHighlights(answer, facts),
+      },
+      () => store.rejectSummary(matchId, game, innings, MAX_BAD_ANSWERS),
+    );
+    if (closed) return;
+    const summary = await useStore(() => store.saveSummary(matchId, game, innings, highlights));
+    if (summary) publishSummary(matchId, summary);
+  }
+
+  // `key` names the work within its match, so adding it twice does nothing.
+  async function add(name, key, data) {
+    // While Redis is away the work waits in PostgreSQL for a sweep.
     if (closed || !producer.client.isReady) return;
-    // One id per ball, so adding it twice does nothing. Encoded because BullMQ refuses ':'.
-    const jobId = `${Buffer.from(matchId).toString('base64url')}-${seq}`;
-    await queue.add('line', { matchId, seq }, { jobId });
+    // Encoded because BullMQ refuses ':'.
+    const jobId = `${Buffer.from(data.matchId).toString('base64url')}-${key}`;
+    await queue.add(name, data, { jobId });
   }
 
   function enqueue(matchId, seq) {
-    add(matchId, seq).catch(redisError);
+    add('line', seq, { matchId, seq }).catch(redisError);
   }
 
-  // Picks up balls whose job was never added or was given up, for example after an outage.
+  function enqueueSummary(matchId, game, innings) {
+    add('summary', `summary-${game}-${innings}`, { matchId, game, innings }).catch(redisError);
+  }
+
+  // Picks up work whose job was never added or was given up, for example after an outage.
   async function sweep() {
     if (sweeping || closed) return;
     sweeping = true;
     try {
+      // Both lists come newest first, and the queue serves the last added first.
       const jobs = await useStore(() => store.listPendingCommentary(minAgeMs, SWEEP_LIMIT));
-      // They come newest first, and the queue serves the last added first.
       for (const { matchId, seq } of jobs.reverse()) enqueue(matchId, seq);
+      const summaries = await useStore(() => store.listPendingSummaries(minAgeMs, SWEEP_LIMIT));
+      for (const { matchId, game, innings } of summaries.reverse()) {
+        enqueueSummary(matchId, game, innings);
+      }
     } catch {
       // useStore has logged it, and the next sweep tries again.
     } finally {
@@ -195,10 +229,11 @@ export function createCommentary({
 
   return {
     enqueue,
+    enqueueSummary,
     async close() {
       closed = true;
       clearInterval(timer);
-      // Forced: an AI call still running must not hold up shutdown. Its ball stays pending.
+      // Forced: an AI call still running must not hold up shutdown. Its row stays pending.
       const stopped = worker.close(true);
       // BullMQ leaves a client it was given open. Destroyed before BullMQ stops listening
       // to it, because a later error with no listener would end the process.

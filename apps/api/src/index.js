@@ -72,11 +72,14 @@ const commentary =
         store,
         ai,
         publish: (matchId, line) => (relay ?? hub).publishCommentary(matchId, line),
+        publishSummary: (matchId, summary) => (relay ?? hub).publishSummary(matchId, summary),
         redisUrl: config.redisUrl,
       })
     : null;
 if (!commentary) {
-  console.warn('AI commentary is off: it needs DATABASE_URL, REDIS_URL and an AI provider.');
+  console.warn(
+    'AI commentary and innings summaries are off: they need DATABASE_URL, REDIS_URL and an AI provider.',
+  );
 }
 
 server.listen(config.port, () => {
@@ -87,9 +90,13 @@ server.listen(config.port, () => {
       hub: relay ?? hub,
       matchId: 'demo',
       intervalMs: config.simulatorIntervalMs,
-      onTick: ({ seq, gameNumber, innings, commitMs, actualGapMs }) => {
+      onTick: ({ seq, gameNumber, innings, match, commitMs, actualGapMs }) => {
         // Returns at once: the ball has already been sent.
         commentary?.enqueue('demo', seq);
+        // The match has moved on, so this ball ended its innings.
+        if (match.currentInnings !== innings) {
+          commentary?.enqueueSummary('demo', gameNumber, innings);
+        }
         const gap = actualGapMs === null ? 'first' : `${actualGapMs}ms`;
         console.log(
           `demo seq=${seq} game=${gameNumber} inn=${innings} commit=${commitMs}ms gap=${gap}`,

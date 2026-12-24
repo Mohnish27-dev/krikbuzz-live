@@ -36,6 +36,7 @@ export function useMatch(id) {
     new Map([
       ['chat', new Set()],
       ['commentary', new Set()],
+      ['summary', new Set()],
     ]),
   );
   const subscribe = useCallback((type, listener) => {
@@ -124,8 +125,8 @@ export function useMatch(id) {
           heardAt = Date.now();
           try {
             const event = JSON.parse(data);
-            // Chat and commentary have no place among the balls: they only show that the
-            // connection is alive.
+            // Chat, commentary and summaries have no place among the balls: they only show that
+            // the connection is alive.
             const heard = listeners.current.get(event.type);
             if (heard) {
               heard.forEach((listener) => listener(event));

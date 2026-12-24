@@ -275,6 +275,7 @@ export function attachWebSocketHub(
   const publishChat = (matchId, message) => sendToAll(matchId, { type: 'chat', message });
   const publishCommentary = (matchId, { seq, text }) =>
     sendToAll(matchId, { type: 'commentary', seq, text });
+  const publishSummary = (matchId, summary) => sendToAll(matchId, { type: 'summary', summary });
 
   function clientCount(matchId) {
     return subscriptions.get(matchId)?.size ?? 0;
@@ -319,6 +320,7 @@ export function attachWebSocketHub(
     publishLeaderboard,
     publishChat,
     publishCommentary,
+    publishSummary,
     clientCount,
     close,
   };
