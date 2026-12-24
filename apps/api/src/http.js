@@ -175,16 +175,31 @@ export function validatePredictionInput(body, oversPerInnings) {
 }
 
 const MAX_CHAT_CHARS = 240;
+const MAX_QUESTION_CHARS = 300;
+
+// Returns the cleaned text a user typed, or '' when there is nothing usable in it.
+function readTypedText(raw) {
+  const text = typeof raw === 'string' && raw.length <= MAX_RAW_TEXT_LENGTH ? cleanText(raw) : '';
+  return VISIBLE.test(text) ? text : '';
+}
+
+// Code points, as PostgreSQL counts them: an emoji is not two characters.
+const tooLong = (text, max) => [...text].length > max;
 
 export function validateChatInput(body) {
-  const raw = body?.text;
-  const text = typeof raw === 'string' && raw.length <= MAX_RAW_TEXT_LENGTH ? cleanText(raw) : '';
-  // Code points, as PostgreSQL counts them: an emoji is not two characters.
-  const length = [...text].length;
-  if (!VISIBLE.test(text) || length > MAX_CHAT_CHARS) {
+  const text = readTypedText(body?.text);
+  if (!text || tooLong(text, MAX_CHAT_CHARS)) {
     throw new HttpError(400, `A message must be 1 to ${MAX_CHAT_CHARS} characters long`);
   }
   return { text };
+}
+
+export function validateAskInput(body) {
+  const question = readTypedText(body?.question);
+  if (!question || tooLong(question, MAX_QUESTION_CHARS)) {
+    throw new HttpError(400, `A question must be 1 to ${MAX_QUESTION_CHARS} characters long`);
+  }
+  return { question };
 }
 
 export function validateLoginInput(body) {

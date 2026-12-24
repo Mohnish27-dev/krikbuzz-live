@@ -8,7 +8,7 @@ Run `npm ci` and `npm run dev:web` from the repository root. Open http://localho
 
 The client loads the match summary and current game deliveries, then subscribes from the summary sequence. The browser shares the simulator’s pure scoring and innings logic with the API. Score, full scorecard and ball feed update from the same events. Reconnects replay missing deliveries. The API also serves the built client from `apps/web/dist`.
 
-Signup and login use the API. The profile and token are kept for the tab session only. Predictions and the leaderboard come from the server and need the API. Fan chat needs the API and an AI provider, see Phase 4.1 below. Ask the match answers supported questions from the scorecard and delivery history.
+Signup and login use the API. The profile and token are kept for the tab session only. Predictions and the leaderboard come from the server and need the API. Fan chat needs the API and an AI provider, see Phase 4.1 below. Ask the match needs the API and answers supported questions from the stored deliveries, see Phase 4.4 below.
 
 Run `npx playwright install chromium` once or set `BROWSER_EXE` to an installed Chromium executable. `npm run test:web` builds the web client and runs a browser test with the Express app, WebSocket hub and an in-memory match store. No database is needed for this test.
 
@@ -335,3 +335,26 @@ ball saved → ball sent to fans → job in Redis → worker asks the AI → lin
 The code is in `commentary.js` (the text rules) and `commentary-queue.js` (queue, worker and sweep) in `apps/api/src`, and in `useCommentary.js` in `apps/web/src`.
 
 Redis must be 6.2 or newer with `maxmemory-policy noeviction`, which is its default. On the VM: `sudo apt install redis-server`, then `REDIS_URL=redis://127.0.0.1:6379` in `.env`. A Redis user with restricted keys must also be allowed `krikbuzz:commentary:*`. Give each environment its own Redis, or they will share one queue.
+
+## Phase 4.4 Ask the match
+
+`POST /api/matches/:id/ask` with `{ "question": "..." }` returns `{ "answer": "..." }`. No login is needed.
+
+| Step          | What happens                                                                                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Understand | A question in a known wording is recognised without AI. Otherwise the AI picks one entry from a fixed list of questions, or "unsupported". It never sees a statistic. |
+| 2. Work out   | The server computes the answer from the stored balls with the scorecard code.                                                                                         |
+| 3. Answer     | The server fills a fixed sentence and checks the numbers and names in it against the facts before sending it.                                                         |
+
+So the AI can at worst choose the wrong question. It cannot invent a number, and instructions hidden in a question have nothing to change. Anything outside the list gets a refusal that names what can be asked.
+
+Top scorer, most wickets, sixes, boundaries and strike rate cover both innings of the current game. Partnership, required rate and previous over use the current innings. The sentence names the match or the innings it is about, because the game may move on before the fan reads it. Players who are level are all named.
+
+| Problem                                                            | Answer                                                            |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| Empty, over 300 characters, not a string                           | 400                                                               |
+| Unknown match                                                      | 404                                                               |
+| More than 20 questions a minute that need the AI, from one address | 429                                                               |
+| The AI is needed but unavailable                                   | 503. The suggested questions still work, because they need no AI. |
+
+The code is in `apps/api/src/ask.js` and `apps/web/src/Ask.jsx`.

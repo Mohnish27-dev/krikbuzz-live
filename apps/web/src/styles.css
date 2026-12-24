@@ -717,6 +717,9 @@ select {
   font-weight: 550;
   text-align: left;
 }
+.prompt[aria-disabled='true'] {
+  color: var(--muted);
+}
 .message.mine {
   background: #eae6ff;
 }
@@ -734,7 +737,8 @@ select {
   padding: 12px;
   margin-top: 12px;
 }
-.response b {
+.response b,
+.ask [role='alert'] b {
   display: block;
   margin: 4px 0;
 }
@@ -1247,7 +1251,7 @@ dialog input {
 }
 @media (hover: hover) {
   nav button:hover,
-  .prompt:hover,
+  .prompt:not([aria-disabled='true']):hover,
   .link:hover {
     color: var(--accent);
   }

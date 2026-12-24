@@ -64,6 +64,10 @@ Check the ball type before accepting a run. A wide's or no-ball's first run is a
 
 Test cleanup must touch only the database or the keys the test created itself, because a test address can turn out to be a real server. The orchestrator's eval helper first emptied the whole test Redis. It was caught before any harm was done, in Phase 4.1.
 
+Any sentence the AI writes about live data must name the match or innings it describes, because a server answer can describe a newer innings or game than the page shows. A label the page added went stale, and "in this game" was ambiguous at a game change. Found twice in Phase 4.4.
+
+When a number check runs on a sentence that carries a label such as "Match 1", the check must ignore the label's number without treating that number as a fact. Found in Phase 4.4.
+
 ## Wrong assumptions
 
 Do not treat `bufferedAmount` shrinking as proof that a WebSocket client is alive, because it only drops when a whole batched write completes. Use the send callback, which shows the data has left the process. It does not prove the client received it. The orchestrator's Phase 3.1 brief made this assumption, and the worker replaced it with the send callback.
@@ -86,6 +90,8 @@ When another machine's clock decides when something happens, poll for the change
 
 A connection that goes silent without closing raises no error, so every long-lived connection needs a silence limit longer than its longest normal quiet spell. In Phase 4.3 the queue worker hung for good on one. Also check a library's default reconnect strategy, because it may give up after a timeout. Found in Phase 4.3.
 
+Do not assume a nullable `anyOf` in a JSON schema is accepted by every AI provider. Use a plain enum with a "none" value, and check the result again on the server. Found in Phase 4.4.
+
 ## Style drift
 
 Optional arguments follow the neighbouring modules. One module crashed on `logger: null` while the others allowed it, so check the neighbours' default before writing a new signature. Found in Phase 4.3.
@@ -94,7 +100,7 @@ Optional arguments follow the neighbouring modules. One module crashed on `logge
 
 Every test must fail when the feature it covers is removed, so check each one by removing the fix and running it. Isolate one mechanism per test, and make sure the other features cannot also make it pass. In Phase 3.1 a malformed-frame test passed without the fix because the bad frame was never sent, no test caught `while` changed to `if` in the buffered flush, and a slow-client eval with a short heartbeat passed either way. A fake store that took its snapshot before its delay also meant replay dedupe was never exercised. In Phase 3.2 a "becoming visible" retry also fired `online`, so it passed without the visibility code, and the buffering eval passed without buffering because gap recovery hid it. A duplicate-connection check read the server's count before late sockets had arrived, and a "painted once" eval caught a repaint only sometimes because React batches quick updates, while tests with spaced messages caught it every time. In Phase 3.3 a transaction test failed only at COMMIT, which proves nothing because code after it never runs, so to prove two writes share a transaction, make the second write fail and check that the first was undone. Over totals were first tested only in game 1 and innings 1 with zeros elsewhere, so a query missing its game or innings filter passed; give test data non-zero values in other games and innings. In Phase 4.2 a test titled "retry is cut short" had timings that never cut the retry short, so it passed with the code broken; check that each test's timings force the case its title names. In Phase 4.3 a test for a close race passed with the fix removed, because its timing differed from the reproduction; for a race, remove the fix and run the test several times to see it fail.
 
-An eval whose fake AI is always honest proves nothing about validation. Give each lie one fault, so a failure shows which rule caught it, and assert that the AI really was asked, because a lie the AI never saw is untested. In Phase 4.3 one lie with several faults hid which rule caught it, and two evals would have passed with the feature deleted.
+An eval whose fake AI is always honest proves nothing about validation. Give each lie one fault, so a failure shows which rule caught it, and assert that the AI really was asked, because a lie the AI never saw is untested. In Phase 4.3 one lie with several faults hid which rule caught it, and two evals would have passed with the feature deleted. In Phase 4.4 two refusal evals would have passed if the AI was never asked.
 
 Phase 3.1 left these test gaps open: backoff's 30 s cap and its reset after a successful reconnect, a `since` ahead of the server's last sequence, and the hub wiring in `apps/api/src/index.js`. Phase 3.2 closed the 30 s cap, the backoff reset and `since` ahead of the server. Still open are the hub wiring in `apps/api/src/index.js`, gap recovery that has only run against in-memory stores and not real PostgreSQL, and unmount cleanup of `useMatch`, which no project test covers. One lost ball also causes one database read per connected fan, and this was not load-tested above 50. Phase 3.3 did not close the earlier gaps. New in Phase 3.3: predictions and balls share one row lock, which measured fine with 500 fans on one machine, but with a remote database (about 30 ms round trip) replays took over 20 s, so keep the database on the same machine. A NUL byte in the login email still gives 500, and the Azure VM itself was not measured. Phase 3.4 adds these gaps: the startup wiring in `apps/api/src/index.js` is still untested; no real PostgreSQL restart was tried, only ended connections; and the leaderboard was not measured on the Azure VM. Lost WebSocket events are recovered against real PostgreSQL only as far as the Phase 3.4 evals go, and the gap-recovery gap above stands as written.
 
@@ -121,4 +127,6 @@ Agents working in parallel each need their own PostgreSQL database and their own
 When a fallback gives the same answer as the primary, each test must also check which path did the work. An eval passed with Redis rate limiting unplugged, because the PostgreSQL fallback gives the same results. The judge found this in Phase 4.1.
 
 Replace test stand-ins with the real server before review. Two workers built the server and the page at the same time, and the page's browser tests kept using stand-in routes after the real server existed. They passed with the server's chat code deleted. The verifier found this as a blocking defect in Phase 4.1.
+
+Give page loading its own long limit, separate from the feature's limits. An eval failed once in three runs from a page-load timeout in Phase 4.4. Require clean repeat runs rather than explaining a failure away.
 

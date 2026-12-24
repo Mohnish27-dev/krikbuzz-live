@@ -143,15 +143,15 @@ New delivery → database commit → immediate WebSocket broadcast, and separate
 
 Supported: highest run scorer, most wickets, sixes hit, required run rate, runs in the previous over, current partnership, highest strike rate.
 
-- [ ] User question processing
-- [ ] Intent identification
-- [ ] Supported-question validation
-- [ ] Predefined statistical queries
-- [ ] Database-grounded answers
-- [ ] Unsupported-question refusal
-- [ ] Protection against fabricated statistics
-- [ ] Prompt injection handling
-- [ ] Answer verification
+- [x] User question processing
+- [x] Intent identification
+- [x] Supported-question validation
+- [x] Predefined statistical queries
+- [x] Database-grounded answers
+- [x] Unsupported-question refusal
+- [x] Protection against fabricated statistics
+- [x] Prompt injection handling
+- [x] Answer verification
 
 ## Phase 4.5: AI innings summary (G2)
 

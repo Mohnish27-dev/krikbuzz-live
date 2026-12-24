@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
+import { answerFrom, classify, createAskLimiter, knownIntent, rosterPlayers } from './ask.js';
 import { createModerator } from './chat.js';
 import { estimateCostUsd } from './providers.js';
 import { matchScorecard, matchSummary } from './scorecard.js';
@@ -19,6 +20,7 @@ import {
   createErrorHandler,
   createRequestLogger,
   parseNonNegativeIntQuery,
+  validateAskInput,
   validateChatInput,
   validateLoginInput,
   validatePredictionInput,
@@ -45,10 +47,13 @@ export function createApp({
   logger = console,
 } = {}) {
   const application = express();
+  // Caddy runs on the same machine, so only its forwarded address is believed.
+  application.set('trust proxy', 'loopback');
   const requireAuth = createAuthMiddleware(jwtSecret);
   const optionalAuth = allowAnonymous(requireAuth);
   const isAbusive = createModerator(ai);
   const chatLimiter = limiter ?? { allow: (userId) => store.allowChatMessage(userId) };
+  const askLimiter = createAskLimiter();
 
   application.use(createRequestLogger(logger));
   application.use(createCorsMiddleware(corsOrigins));
@@ -89,6 +94,18 @@ export function createApp({
     if (allowed) return;
     response.set('Retry-After', String(Math.max(1, Math.ceil(retryAfterMs / 1000))));
     throw new HttpError(429, 'You are sending messages too fast. Try again in a few seconds.');
+  }
+
+  // A known phrasing needs no AI, so only the other questions are counted and limited.
+  async function chooseIntent(question, match, request, response) {
+    const known = knownIntent(question);
+    if (known) return { intent: known };
+    const retryAfterMs = ai ? askLimiter.take(request.ip) : 0;
+    if (retryAfterMs > 0) {
+      response.set('Retry-After', String(Math.ceil(retryAfterMs / 1000)));
+      throw new HttpError(429, 'You are asking too fast. Try again in a minute.');
+    }
+    return classify(ai, question, rosterPlayers(match));
   }
 
   // The message is already stored, so a failure here must not fail the request.
@@ -251,6 +268,17 @@ export function createApp({
     if (!message) throw accountGone();
     broadcastChat(match.id, message);
     response.status(201).json({ message });
+  });
+
+  application.post('/api/matches/:id/ask', async (request, response) => {
+    requireStore();
+    const match = await store.getMatch(request.params.id);
+    if (!match) throw new HttpError(404, 'Match not found');
+    const { question } = validateAskInput(request.body);
+    const choice = await chooseIntent(question, match, request, response);
+    // Read after the AI has answered, so that the facts are the latest ones.
+    const snapshot = await store.getScorecardSnapshot(match.id);
+    response.json({ answer: answerFrom(snapshot, choice, logger) });
   });
 
   application.post(

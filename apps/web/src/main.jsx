@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { Brand } from './Art';
 import { Hero, Crease, Scorecard, Feed } from './Score';
-import { Ask } from './Fan';
+import { Ask } from './Ask';
 import { Chat } from './Chat';
 import { Predict } from './Predict';
 import { Board } from './Board';
@@ -137,7 +137,7 @@ function Centre({ id, live, tab, navigate, account, expired, expire, signIn }) {
   const prediction = <Predict play={play} details={tab === 2} expired={expired} signIn={signIn} />;
   const board = <Board play={play} userId={account?.id} />;
   const feed = <Feed balls={gameBalls} card={card} lines={lines} />;
-  const ask = <Ask key={match.currentGame} card={card} balls={gameBalls} />;
+  const ask = <Ask key={match.currentGame} id={id} status={status} />;
   useEffect(() => {
     document.title =
       short(card.battingTeam) + ' ' + card.runs + '/' + card.wickets + ' · Krikbuzz Live';

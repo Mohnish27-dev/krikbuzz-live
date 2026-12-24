@@ -43,6 +43,7 @@ test('live centre, account and reconnect through the API and WebSocket hub', asy
       ...store.getBallsSince(_, since),
     }),
   };
+  store.getScorecardSnapshot = () => ({ match, gameBalls: balls, recentResults: [] });
   store.getLeaderboard = () => ({
     game: match.currentGame,
     asOf: match.lastSeq,
@@ -126,8 +127,8 @@ test('live centre, account and reconnect through the API and WebSocket hub', asy
   // Signed out by now: a guest can only read. Sending is covered in chat.test.mjs.
   await visible('.chat button:text-is("Sign in to chat")');
   await click('Live');
-  await click('Who’s the top scorer?');
-  await visible('.response');
+  await click('Who is the highest run scorer?');
+  await visible('.response:has-text("in Match")');
   bowl(6);
   await score('6/0');
   bowl(4);
