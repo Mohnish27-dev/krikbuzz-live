@@ -103,15 +103,15 @@ Fan chat, AI commentary and Ask the match. Targets M5 (10 marks), M6 (18 marks) 
 | Abusive message                        | 422                 |
 | Unauthenticated submission             | 401                 |
 
-- [ ] Match-specific chat room
-- [ ] Authenticated message submission
-- [ ] Persistent message history
-- [ ] WebSocket broadcasting
-- [ ] Message validation
-- [ ] Input sanitization
-- [ ] Redis rate limiting
-- [ ] AI abuse moderation
-- [ ] Chat error handling
+- [x] Match-specific chat room
+- [x] Authenticated message submission
+- [x] Persistent message history
+- [x] WebSocket broadcasting
+- [x] Message validation
+- [x] Input sanitization
+- [x] Redis rate limiting
+- [x] AI abuse moderation
+- [x] Chat error handling
 
 ## Phase 4.2: AI infrastructure
 

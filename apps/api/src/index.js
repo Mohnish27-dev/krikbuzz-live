@@ -5,6 +5,7 @@ import { createAi } from './ai.js';
 import { createApp } from './app.js';
 import { createPool, runMigrations, seedAdminUser, seedDemoMatch } from './db.js';
 import { validateEnv } from './env.js';
+import { createLimiter } from './limiter.js';
 import { createProviders } from './providers.js';
 import { createRelay } from './relay.js';
 import { createPgStore } from './store.js';
@@ -38,10 +39,19 @@ const ai = createAi({ providers, usage: store });
 const providerList = providers.map(({ name, model }) => `${name} (${model})`).join(', ');
 console.log(`AI providers: ${providerList || 'none'}`);
 
+// Without Redis the app counts the chat limit in PostgreSQL.
+const limiter =
+  store && config.redisUrl
+    ? createLimiter({ url: config.redisUrl, fallback: (id) => store.allowChatMessage(id) })
+    : null;
+
 let simulator = null;
 const app = createApp({
   store,
   getSimulator: (id) => (simulator?.matchId === id ? simulator : null),
+  // The hub and relay are created after the app.
+  getHub: () => relay ?? hub,
+  limiter,
   staticDir,
   jwtSecret: config.jwtSecret,
   jwtExpiresInSeconds: config.jwtExpiresInSeconds,
@@ -76,6 +86,7 @@ async function shutdown(signal) {
   console.log(`Received ${signal}; shutting down...`);
   if (simulator) await simulator.stop().catch(console.error);
   if (relay) await relay.close();
+  if (limiter) await limiter.close();
   if (hub) await hub.close();
   await new Promise((resolve) => server.close(resolve));
   if (pool) await pool.end();

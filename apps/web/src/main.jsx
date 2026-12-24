@@ -13,7 +13,8 @@ import {
 } from 'lucide-react';
 import { Brand } from './Art';
 import { Hero, Crease, Scorecard, Feed } from './Score';
-import { Chat, Ask } from './Fan';
+import { Ask } from './Fan';
+import { Chat } from './Chat';
 import { Predict } from './Predict';
 import { Board } from './Board';
 import { request, useMatch } from './useMatch';
@@ -29,7 +30,6 @@ const tabs = [
   ['Leaderboard', Trophy],
   ['Fan chat', MessagesSquare],
 ];
-const guest = { id: 'guest', name: 'Guest' };
 
 function Account({ account, save, close }) {
   const dialog = useRef(null);
@@ -119,10 +119,9 @@ function Account({ account, save, close }) {
 }
 
 function Centre({ id, live, tab, navigate, account, expired, expire, signIn }) {
-  const { state, status, retry, joined, pushed } = live;
+  const { state, status, retry, joined, pushed, subscribe } = live;
   const card = cardFor(state);
   const { match, gameBalls } = state;
-  const fan = account ? { id: account.id, name: account.name } : guest;
   const play = useFan({
     id,
     state,
@@ -165,7 +164,17 @@ function Centre({ id, live, tab, navigate, account, expired, expire, signIn }) {
           {tab === 1 && <Scorecard key={match.currentGame} card={card} />}
           {tab === 2 && prediction}
           {tab === 3 && board}
-          {tab === 4 && <Chat match={match} fan={fan} />}
+          {tab === 4 && (
+            <Chat
+              id={id}
+              status={status}
+              joined={joined}
+              subscribe={subscribe}
+              account={account}
+              expire={expire}
+              signIn={signIn}
+            />
+          )}
           {tab === 2 ? board : feed}
         </div>
         <aside className="stack">

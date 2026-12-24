@@ -123,9 +123,8 @@ test('live centre, account and reconnect through the API and WebSocket hub', asy
   await click('Cricket fan');
   await click('Sign out');
   await click('Fan chat');
-  await page.getByLabel('Chat message').fill('What a game!');
-  await click('Send message');
-  await visible('.message:has-text("What a game!")');
+  // Signed out by now: a guest can only read. Sending is covered in chat.test.mjs.
+  await visible('.chat button:text-is("Sign in to chat")');
   await click('Live');
   await click('Who’s the top scorer?');
   await visible('.response');

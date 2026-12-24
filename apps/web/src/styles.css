@@ -705,6 +705,16 @@ select {
   font-weight: 550;
   text-align: left;
 }
+.message.mine {
+  background: #eae6ff;
+}
+.signIn {
+  margin: 12px 0 2px;
+}
+.entry button[aria-disabled='true'] {
+  background: #e3e0f5;
+  color: #57516f;
+}
 .message,
 .response {
   background: var(--surface);
@@ -1236,7 +1246,7 @@ dialog input {
     color: var(--accent);
   }
   .primary:enabled:not([aria-disabled='true']):hover,
-  .entry button:hover {
+  .entry button:not([aria-disabled='true']):hover {
     background: #5132d0;
   }
   .icon:hover {

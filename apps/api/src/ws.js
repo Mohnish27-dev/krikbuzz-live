@@ -263,6 +263,15 @@ export function attachWebSocketHub(
     }
   }
 
+  // Chat has no order relation to balls, so it goes to a replaying client at once too. A
+  // slow client goes without, and reads the history after it reconnects.
+  function publishChat(matchId, message) {
+    const data = JSON.stringify({ type: 'chat', message });
+    for (const entry of subscriptions.get(matchId) ?? []) {
+      if (entry.socket.bufferedAmount <= maxBufferedBytes) sendJson(entry.socket, data);
+    }
+  }
+
   function clientCount(matchId) {
     return subscriptions.get(matchId)?.size ?? 0;
   }
@@ -300,5 +309,5 @@ export function attachWebSocketHub(
     return closing;
   }
 
-  return { wss, publishBall, publishLeaderboard, clientCount, close };
+  return { wss, publishBall, publishLeaderboard, publishChat, clientCount, close };
 }

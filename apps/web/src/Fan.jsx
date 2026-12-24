@@ -1,36 +1,6 @@
-import { useState, useEffect } from 'react';
-import { Sparkles, ArrowUp, Send, MessagesSquare, ChevronRight } from 'lucide-react';
+import { useState } from 'react';
+import { Sparkles, ArrowUp, ChevronRight } from 'lucide-react';
 import { rate, short, resultText } from './cricket';
-
-function useLocal(key) {
-  function read(fallback = []) {
-    try {
-      return JSON.parse(localStorage.getItem(key) || '[]');
-    } catch {
-      return fallback;
-    }
-  }
-  const [items, set] = useState(read);
-  useEffect(() => {
-    function sync(e) {
-      if (e.key === key) set(read());
-    }
-    window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
-  }, [key]);
-  return [
-    items,
-    (update) => {
-      const next = update(read(items));
-      try {
-        localStorage.setItem(key, JSON.stringify(next));
-      } catch {
-        /* Private browsing can limit storage. Keep the in-memory copy. */
-      }
-      set(next);
-    },
-  ];
-}
 
 function answer(text, c, balls) {
   const q = text.toLowerCase();
@@ -137,56 +107,6 @@ export function Ask({ card, balls }) {
           </button>
         ),
       )}
-    </section>
-  );
-}
-
-export function Chat({ match, fan }) {
-  const [messages, save] = useLocal('krik-chat-' + match.id);
-  const [text, set] = useState('');
-  const [error, warn] = useState('');
-  function send(e) {
-    e.preventDefault();
-    if (!text.trim()) return;
-    const now = Date.now();
-    if (messages.filter((m) => m.id === fan.id && now - m.time < 10000).length >= 5)
-      return warn('Five messages in ten seconds. Try again shortly.');
-    save((rows) => [{ ...fan, time: now, text: text.trim() }, ...rows.slice(0, 49)]);
-    warn('');
-    set('');
-  }
-  return (
-    <section className="panel pad">
-      <h2>
-        <MessagesSquare />
-        Fan chat
-      </h2>
-      <p className="muted">
-        Local room · Shared across tabs in this browser. The last 50 messages stay on this device.
-      </p>
-      <form className="entry" onSubmit={send}>
-        <input
-          value={text}
-          onChange={(e) => set(e.target.value)}
-          maxLength="240"
-          placeholder={'Message as ' + fan.name}
-          aria-label="Chat message"
-        />
-        <button aria-label="Send message">
-          <Send />
-        </button>
-      </form>
-      {error && <p role="alert">{error}</p>}
-      <div aria-live="polite">
-        {messages.map((m) => (
-          <div key={m.time + m.id} className="message">
-            <small>
-              {m.name} · {new Date(m.time).toLocaleTimeString()}
-            </small>
-            {m.text}
-          </div>
-        ))}
-      </div>
     </section>
   );
 }

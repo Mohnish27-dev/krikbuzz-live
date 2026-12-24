@@ -205,6 +205,34 @@ test('signJwt and verifyJwt reject tampered, expired, and unsupported tokens', (
   );
 });
 
+test('signup cleans the name and refuses an invisible or abusive one', async (t) => {
+  const store = createMemoryAuthAndMatchStore();
+  const { baseUrl } = await startTestServer(t, { store, jwtSecret: TEST_JWT_SECRET });
+  const signup = async (name) => {
+    const response = await fetch(`${baseUrl}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'name@example.com', password: 'Password123!', name }),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+
+  for (const [name, problem] of [
+    ['\u200b\u3164 \u200d', 'Name is required'],
+    ['you b.a.s.t.a.r.d', 'Choose another name'],
+    ['x'.repeat(81), 'Name must be at most 80 characters long'],
+    [`x${' '.repeat(1000)}`, 'Name must be at most 80 characters long'],
+  ]) {
+    const { status, body } = await signup(name);
+    assert.equal(status, 400);
+    assert.equal(body.details.name, problem);
+  }
+  // Over 80 as typed, 80 once cleaned.
+  const { status, body } = await signup(`  \u202e${'x'.repeat(80)}\u200b `);
+  assert.equal(status, 201);
+  assert.equal(body.user.name, 'x'.repeat(80));
+});
+
 test('signup ignores client role, rejects duplicates and invalid payloads, and login verifies password', async (t) => {
   const store = createMemoryAuthAndMatchStore();
   const { baseUrl } = await startTestServer(t, { store, jwtSecret: TEST_JWT_SECRET });

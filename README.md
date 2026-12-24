@@ -8,7 +8,7 @@ Run `npm ci` and `npm run dev:web` from the repository root. Open http://localho
 
 The client loads the match summary and current game deliveries, then subscribes from the summary sequence. The browser shares the simulator’s pure scoring and innings logic with the API. Score, full scorecard and ball feed update from the same events. Reconnects replay missing deliveries. The API also serves the built client from `apps/web/dist`.
 
-Signup and login use the API. The profile and token are kept for the tab session only. Predictions and the leaderboard come from the server and need the API. Chat uses browser storage shared across tabs on the same origin and retains the last 50 messages. Ask the match answers supported questions from the scorecard and delivery history. Multi-user chat and the AI endpoints remain future work.
+Signup and login use the API. The profile and token are kept for the tab session only. Predictions and the leaderboard come from the server and need the API. Fan chat needs the API and an AI provider, see Phase 4.1 below. Ask the match answers supported questions from the scorecard and delivery history.
 
 Run `npx playwright install chromium` once or set `BROWSER_EXE` to an installed Chromium executable. `npm run test:web` builds the web client and runs a browser test with the Express app, WebSocket hub and an in-memory match store. No database is needed for this test.
 
@@ -289,3 +289,29 @@ Run `npm run ai:check` after changing a key. It sends one harmless request to ea
 | Secrets   | Keys, prompts and fans' text are never logged.                                                                                                                   |
 
 The tests use fake providers only.
+
+## Phase 4.1 fan chat
+
+`POST /api/matches/:id/chat` with a bearer token and `{ "text": "..." }`. `GET /api/matches/:id/chat` is public and returns the last 50 messages, oldest first. Every viewer of the match also gets `{ "type": "chat", "message": { ... } }` over `/ws`, without a `seq`.
+
+The checks run in this order:
+
+| Check                                      | Answer                                                              |
+| ------------------------------------------ | ------------------------------------------------------------------- |
+| No or bad token                            | 401                                                                 |
+| Unknown match                              | 404                                                                 |
+| Empty, over 240 characters or not a string | 400                                                                 |
+| More than five messages in ten seconds     | 429 with `Retry-After`                                              |
+| Abusive                                    | 422                                                                 |
+| No AI provider can check it                | 503. Nothing is stored, because no unchecked message is ever shown. |
+| Otherwise                                  | 201. The message is stored first and then sent to everyone.         |
+
+| Topic      | Rule                                                                                                                                                      |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Limit      | Per fan, over any ten seconds. Refused abuse counts too, so it cannot use up the AI quota. Redis counts; PostgreSQL takes over when Redis is off or down. |
+| Moderation | A short word list refuses clear abuse at once. The AI checks everything else, in any language.                                                            |
+| Clean text | Control characters, direction overrides and other invisible characters are removed. HTML is stored as typed and shown as plain text by React.             |
+| Names      | A new account's name is cleaned and checked against the same word list, because it is shown beside every message.                                         |
+| Recovery   | A message pushed while a fan was offline is in the history, which the page reads again after every reconnect.                                             |
+
+The code is in `chat.js` (text rules and moderation), `limiter.js` and `redis.js` in `apps/api/src`, and in `Chat.jsx` and `useChat.js` in `apps/web/src`. A Redis user with restricted keys must also be allowed `krikbuzz:chat:*` and the `EVAL` command. The evals need `TEST_DATABASE_URL`, `TEST_REDIS_URL` and a browser. They empty database 15 of that Redis.

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { advance, preview, previewBall } from './cricket.js';
 
 // An error that carries a status is the server's answer; one without never got through.
@@ -9,10 +9,11 @@ export async function request(path, options = {}) {
     ...options,
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data)
-    throw Object.assign(new Error(data?.error || 'Service unavailable'), {
-      status: response.status,
-    });
+  if (!response.ok || !data) {
+    // A form error says which field is wrong in its details, which helps more than the summary.
+    const reason = Object.values(data?.details ?? {})[0] || data?.error;
+    throw Object.assign(new Error(reason || 'Service unavailable'), { status: response.status });
+  }
   return data;
 }
 
@@ -30,6 +31,12 @@ export function useMatch(id) {
   const [joined, setJoined] = useState(0);
   const [pushed, setPushed] = useState(null);
   const retryNow = useRef(null);
+  // Chat is handed to listeners one by one: state would keep only the last of a batch.
+  const chatListeners = useRef(new Set());
+  const subscribe = useCallback((listener) => {
+    chatListeners.current.add(listener);
+    return () => chatListeners.current.delete(listener);
+  }, []);
   useEffect(() => {
     let active = true,
       socket,
@@ -112,6 +119,11 @@ export function useMatch(id) {
           heardAt = Date.now();
           try {
             const event = JSON.parse(data);
+            // Chat has no place among the balls: it only shows that the connection is alive.
+            if (event.type === 'chat') {
+              chatListeners.current.forEach((listener) => listener(event.message));
+              return watch(live ? LIVE_MS : patience);
+            }
             // Snapshot precedes replay. Keep our cursor until the missing balls have arrived.
             if (event.type === 'snapshot') {
               high = event.seq;
@@ -180,6 +192,7 @@ export function useMatch(id) {
     status,
     joined,
     pushed,
+    subscribe,
     retry: () => retryNow.current(),
   };
 }

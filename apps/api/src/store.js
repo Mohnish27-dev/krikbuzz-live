@@ -1,4 +1,12 @@
-import { mapBallRow, mapLeaderboardRow, mapMatchRow, mapPredictionRow, mapUserRow } from './db.js';
+import {
+  mapBallRow,
+  mapChatRow,
+  mapLeaderboardRow,
+  mapMatchRow,
+  mapPredictionRow,
+  mapUserRow,
+} from './db.js';
+import { CHAT_LIMIT, CHAT_WINDOW_MS } from './limiter.js';
 import { BUCKETS, openOver, pointsFor, rejectionFor } from './predictions.js';
 
 function mapResultRow(row) {
@@ -42,6 +50,22 @@ export const pacificDay = (instant) => `(${instant} AT TIME ZONE 'America/Los_An
 const PACIFIC_DAY = pacificDay('NOW()');
 
 const BOARD_SIZE = 10;
+const CHAT_HISTORY = 50;
+
+// $2 is the window in milliseconds. clock_timestamp is read after the row lock is held.
+const chatWindowStart = "clock_timestamp() - $2 * INTERVAL '1 millisecond'";
+// Adds now to the fan's recent messages, unless the window is already full. The conflicting
+// row is locked, so messages sent at once are counted one after another.
+const takeChatTurnSql = `
+  INSERT INTO chat_limits AS l (user_id, recent) VALUES ($1, ARRAY[clock_timestamp()])
+  ON CONFLICT (user_id) DO UPDATE SET
+    recent = ARRAY(SELECT t FROM unnest(l.recent) t WHERE t > ${chatWindowStart})
+      || clock_timestamp()
+  WHERE (SELECT COUNT(*) FROM unnest(l.recent) t WHERE t > ${chatWindowStart}) < $3`;
+// How long until the oldest message leaves the window.
+const chatWaitSql = `
+  SELECT EXTRACT(EPOCH FROM MIN(t) - (${chatWindowStart})) * 1000 AS ms
+  FROM chat_limits, unnest(recent) t WHERE user_id = $1 AND t > ${chatWindowStart}`;
 
 // Ties share a rank (1-1-3); name and id only fix the order in which tied fans are listed.
 // Returns the top rows, plus the row of $3 wherever it stands.
@@ -167,7 +191,7 @@ export function createPgStore(pool) {
     }
   }
 
-  // For AI bookkeeping, which must not keep a pool connection when the database hangs.
+  // For bookkeeping, which must not keep a pool connection when the database hangs.
   async function quickQuery(sql, values) {
     const client = await pool.connect();
     try {
@@ -362,6 +386,45 @@ export function createPgStore(pool) {
       } finally {
         client.release();
       }
+    },
+
+    // The chat rate limit without Redis. `gone` means there is no account to count for.
+    async allowChatMessage(userId) {
+      let taken;
+      try {
+        taken = await quickQuery(takeChatTurnSql, [userId, CHAT_WINDOW_MS, CHAT_LIMIT]);
+      } catch (error) {
+        // The foreign key: the account was deleted.
+        if (error.code === '23503') return { allowed: false, gone: true };
+        throw error;
+      }
+      if (taken.rowCount > 0) return { allowed: true, retryAfterMs: 0 };
+      const { rows } = await quickQuery(chatWaitSql, [userId, CHAT_WINDOW_MS]);
+      return { allowed: false, retryAfterMs: Number(rows[0].ms) };
+    },
+
+    // Returns the stored message, or null when the account no longer exists.
+    async addChatMessage({ matchId, userId, text }) {
+      const { rows } = await pool.query(
+        `WITH added AS (
+           INSERT INTO chat_messages (match_id, user_id, text)
+           SELECT $1, id, $3 FROM users WHERE id = $2 FOR KEY SHARE
+           RETURNING *
+         )
+         SELECT added.*, u.name FROM added JOIN users u ON u.id = added.user_id`,
+        [matchId, userId, text],
+      );
+      return rows[0] ? mapChatRow(rows[0]) : null;
+    },
+
+    // The last messages of a match, oldest first.
+    async listChatMessages(matchId) {
+      const { rows } = await pool.query(
+        `SELECT c.*, u.name FROM chat_messages c JOIN users u ON u.id = c.user_id
+         WHERE c.match_id = $1 ORDER BY c.id DESC LIMIT $2`,
+        [matchId, CHAT_HISTORY],
+      );
+      return rows.reverse().map(mapChatRow);
     },
 
     // Adds one attempt. The sums happen in SQL, so attempts at the same time are all counted.

@@ -26,7 +26,7 @@ function merge(old, next) {
 
 // Loads one thing, never twice at once: asking during a load makes one more load after it.
 // `soon` waits a random moment, so hundreds of fans told the same news do not ask together.
-function loader(load) {
+export function loader(load) {
   let timer = null,
     busy = false,
     again = false,

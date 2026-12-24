@@ -42,7 +42,7 @@ Browsers told the same thing at the same moment must not all ask the server at o
 
 Guard every parse of stored browser data, such as sessionStorage, and fall back to a default when it is broken. A broken stored value blanked the whole page. Found by the verifier in Phase 3.6.
 
-A rule that refuses older data needs a way out for when the data really goes backwards, for example after a database restore. Found by the verifier in Phase 3.6.
+A rule that refuses older data needs a way out for when the data really goes backwards, for example after a database restore. Found by the verifier in Phase 3.6. Found again in Phase 4.1, where the client kept only the 50 highest message ids, so new messages never appeared after a database reset.
 
 Keep keyboard focus when a button disappears or is disabled. `aria-disabled` keeps focus, and after "Try again" focus must move on to the next control. Found in Phase 3.6.
 
@@ -51,6 +51,14 @@ Nothing one user's input can cause may start a shared cooldown, because one fan'
 A timeout counts as an outage only when the attempt had its full time. A fallback given only the time left after a slow primary was cooled while healthy, so with Gemini hanging every call failed. Found by the verifier as a blocking defect in Phase 4.2.
 
 A call's overall deadline must be well above twice the per-attempt timeout, or two hanging attempts at the primary leave no time for the fallback. The orchestrator's first chat brief used 4 s attempts and an 8 s deadline, which would never have reached the fallback. The worker noticed this in Phase 4.2.
+
+Every user-written value that other fans can see gets the same cleaning and checks as the message text, including display names. A name with an abusive word or a direction-override character was shown publicly in Phase 4.1. The orchestrator's brief covered only the message text, and the verifier found the name case.
+
+Cap combining marks per character, and reject messages made only of invisible characters. Unlimited combining accents on one letter drew over other fans' messages, and an all-invisible message showed as blank. The verifier and the worker both found this in Phase 4.1.
+
+A word that is also a real first name or an ordinary word stays off the local banned list and is left to the AI. The list held "randi", a real name, and the verifier found it in Phase 4.1.
+
+Test cleanup must touch only the database or the keys the test created itself, because a test address can turn out to be a real server. The orchestrator's eval helper first emptied the whole test Redis. It was caught before any harm was done, in Phase 4.1.
 
 ## Wrong assumptions
 
@@ -69,6 +77,8 @@ Do not assume that node-redis v6 `pingInterval` and `socketTimeout` reveal a hal
 Read the brief again before deciding that the code is wrong when an orchestrator eval fails. In Phase 3.6 the evals made three wrong assumptions: the closed-period eval expected no sign-in button, although the brief allows one; it clicked an `aria-disabled` button, so Playwright waits for ever, and `isDisabled` should be checked instead; and it forgot that a wide viewport raises the target.
 
 Request and refusal formats of the real AI provider and gateway are checked only against fakes, so they stay unverified until the owner runs `npm run ai:check`. Until then, report them as open and do not call them tested. Open since Phase 4.2.
+
+When another machine's clock decides when something happens, poll for the change instead of waiting an exact time. An eval waited exactly 10.2 s for a ten-second limit and failed, because the Redis clock in WSL runs about 4% slow. The orchestrator made this assumption in Phase 4.1.
 
 ## Style drift
 
@@ -97,3 +107,8 @@ Phase 3.5 closes the `apps/api/src/index.js` wiring gap above, with evals that r
 Run mutation checks only on a copy outside the repository. In Phase 4.2 the worker ran them in the project tree while the verifier was reviewing it, and the verifier saw 3 failures that were not real.
 
 Agents working in parallel each need their own PostgreSQL database and their own Redis server. Redis pub/sub crosses database numbers, and every real server plays the match "demo". The orchestrator noticed this in Phase 4.2 before it caused a failure.
+
+When a fallback gives the same answer as the primary, each test must also check which path did the work. An eval passed with Redis rate limiting unplugged, because the PostgreSQL fallback gives the same results. The judge found this in Phase 4.1.
+
+Replace test stand-ins with the real server before review. Two workers built the server and the page at the same time, and the page's browser tests kept using stand-in routes after the real server existed. They passed with the server's chat code deleted. The verifier found this as a blocking defect in Phase 4.1.
+

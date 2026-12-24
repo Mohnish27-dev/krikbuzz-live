@@ -1,17 +1,22 @@
 import { randomUUID } from 'node:crypto';
-import { createClient, ErrorReply } from 'redis';
+import { errorCode, openConnection, RETRY_MS } from './redis.js';
 
 const CHANNEL_PREFIX = 'krikbuzz:match:';
 // Outside the pattern that is subscribed to, so no instance receives it.
 const PROBE_CHANNEL = 'krikbuzz:probe';
-const RETRY_MS = 1000;
-const PING_MS = 2000;
-// Longer than PING_MS, so it only fires on silence, for example a handshake never answered.
-const SOCKET_TIMEOUT_MS = 5000;
 
-// Carries the simulator's events to the other API instances. It has the two functions of
-// the hub that the simulator calls. PostgreSQL holds every ball, so an event lost here is
-// recovered by the other hub on the next ball.
+// Checked because it goes straight to the fans' screens.
+function isChatMessage(chat, matchId) {
+  return (
+    chat?.matchId === matchId &&
+    Number.isInteger(chat.id) &&
+    [chat.userId, chat.name, chat.text, chat.createdAt].every((field) => typeof field === 'string')
+  );
+}
+
+// Carries the simulator's and the chat's events to the other API instances. It has the hub's
+// publish functions. PostgreSQL holds every ball and message, so nothing lost here is gone:
+// the other hub recovers a ball on the next one, and a chat message is in the history.
 export function createRelay({ hub, url, logger = console }) {
   // Redis also sends us our own events; this is how they are recognised.
   const instanceId = randomUUID();
@@ -29,12 +34,7 @@ export function createRelay({ hub, url, logger = console }) {
     logger.error?.(`Redis fan-out unavailable (${reason}); retrying`);
   }
 
-  // Never the whole text: an error from Redis can repeat what was sent to it. Its first
-  // word is a code such as NOPERM, which says what to fix.
-  function reportError(error) {
-    const replyCode = error instanceof ErrorReply && /^[A-Z]+(?= |$)/.exec(error.message)?.[0];
-    reportOutage(replyCode || error.code || error.constructor.name);
-  }
+  const reportError = (error) => reportOutage(errorCode(error));
 
   function reportRecovery() {
     if (!down || !publishing || !subscribed) return;
@@ -43,71 +43,22 @@ export function createRelay({ hub, url, logger = console }) {
     logger.log?.('Redis fan-out restored');
   }
 
-  function openConnection(options) {
-    const client = createClient({
-      url,
-      ...options,
-      // We retry ourselves: close() cannot cancel the timer of the library's retry.
-      socket: { reconnectStrategy: false, socketTimeout: SOCKET_TIMEOUT_MS },
-    });
-    let retry;
-    let waitingForPong = false;
-
-    function reconnect() {
-      clearTimeout(retry);
-      // A failure ends in another 'terminated', so there is nothing to catch here.
-      retry = setTimeout(() => client.connect().catch(() => {}), RETRY_MS);
-      retry.unref();
-    }
-
-    // A half-dead connection raises no error, and each publish restarts the socket timeout,
-    // so an unanswered PING is what gives it away.
-    const ping = setInterval(() => {
-      if (!client.isReady) return;
-      if (waitingForPong) {
-        reportOutage('no reply to PING');
-        client.destroy();
-        reconnect();
-        return;
-      }
-      waitingForPong = true;
-      client
-        .ping()
-        .catch(() => {})
-        .finally(() => {
-          waitingForPong = false;
-        });
-    }, PING_MS);
-    ping.unref();
-
-    // For the whole life of the client: an 'error' nobody listens to ends the process.
-    client.on('error', reportError);
-    client.on('terminated', reconnect);
-    // The HTTP server keeps the process alive, Redis should not. A connect or DNS lookup
-    // already under way still holds it until it ends, which the library does not let us stop.
-    client.unref();
-    client.connect().catch(() => {});
-
-    function stop() {
-      clearTimeout(retry);
-      clearInterval(ping);
-      client.destroy();
-    }
-
-    return { client, stop };
-  }
+  const open = (options) =>
+    openConnection({ url, options, onError: reportError, onSilence: reportOutage });
 
   // Never throws: the event comes from the network.
   function receive(message, channel) {
     if (closed) return;
     try {
-      const { from, type, ball } = JSON.parse(message);
+      const { from, type, ball, message: chat } = JSON.parse(message);
       if (from === instanceId) return;
       const matchId = channel.slice(CHANNEL_PREFIX.length);
       if (type === 'leaderboard') {
         hub.publishLeaderboard(matchId);
       } else if (type === 'ball' && Number.isInteger(ball?.seq) && ball.matchId === matchId) {
         hub.publishBall(matchId, ball);
+      } else if (type === 'chat' && isChatMessage(chat, matchId)) {
+        hub.publishChat(matchId, chat);
       } else {
         logger.warn?.(`Dropped a malformed Redis event on "${channel}"`);
       }
@@ -117,8 +68,8 @@ export function createRelay({ hub, url, logger = console }) {
   }
 
   // Without an offline queue, events published during an outage are dropped, not stored.
-  const publisher = openConnection({ disableOfflineQueue: true });
-  const subscriber = openConnection();
+  const publisher = open({ disableOfflineQueue: true });
+  const subscriber = open();
 
   // After a reconnect the library subscribes again before 'ready', so 'subscribed' stays
   // true and this call sends nothing. A subscribe that failed is ours to repeat.
@@ -181,6 +132,10 @@ export function createRelay({ hub, url, logger = console }) {
     publishLeaderboard(matchId) {
       hub.publishLeaderboard(matchId);
       send(matchId, { type: 'leaderboard' });
+    },
+    publishChat(matchId, message) {
+      hub.publishChat(matchId, message);
+      send(matchId, { type: 'chat', message });
     },
     async close() {
       closed = true;

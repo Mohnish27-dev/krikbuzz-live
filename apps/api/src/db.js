@@ -170,6 +170,18 @@ export function mapLeaderboardRow(row) {
   };
 }
 
+export function mapChatRow(row) {
+  return {
+    // A number, so that clients can sort by it. It stays exact up to 2^53.
+    id: Number(row.id),
+    matchId: row.match_id,
+    userId: String(row.user_id),
+    name: row.name,
+    text: row.text,
+    createdAt: row.created_at.toISOString(),
+  };
+}
+
 export async function seedAdminUser(pool, adminSeed) {
   if (!adminSeed?.email || !adminSeed?.password) return null;
   const email = adminSeed.email.trim().toLowerCase();

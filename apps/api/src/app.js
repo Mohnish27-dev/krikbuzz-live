@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
+import { createModerator } from './chat.js';
 import { estimateCostUsd } from './providers.js';
 import { matchScorecard, matchSummary } from './scorecard.js';
 import { SimulatorConflict } from './simulator.js';
@@ -18,6 +19,7 @@ import {
   createErrorHandler,
   createRequestLogger,
   parseNonNegativeIntQuery,
+  validateChatInput,
   validateLoginInput,
   validatePredictionInput,
   validateSignupInput,
@@ -33,6 +35,8 @@ const PREDICTION_CONFLICTS = {
 export function createApp({
   store = null,
   getSimulator = () => null,
+  getHub = () => null,
+  limiter = null,
   staticDir = null,
   ai = null,
   jwtSecret = null,
@@ -43,6 +47,8 @@ export function createApp({
   const application = express();
   const requireAuth = createAuthMiddleware(jwtSecret);
   const optionalAuth = allowAnonymous(requireAuth);
+  const isAbusive = createModerator(ai);
+  const chatLimiter = limiter ?? { allow: (userId) => store.allowChatMessage(userId) };
 
   application.use(createRequestLogger(logger));
   application.use(createCorsMiddleware(corsOrigins));
@@ -72,6 +78,26 @@ export function createApp({
       { expiresInSeconds: jwtExpiresInSeconds },
     );
     return { token, user };
+  }
+
+  const accountGone = () => new HttpError(401, 'This account no longer exists');
+
+  // Counted before moderation, so that abuse cannot spend the AI quota.
+  async function takeChatTurn(userId, response) {
+    const { allowed, retryAfterMs, gone } = await chatLimiter.allow(userId);
+    if (gone) throw accountGone();
+    if (allowed) return;
+    response.set('Retry-After', String(Math.max(1, Math.ceil(retryAfterMs / 1000))));
+    throw new HttpError(429, 'You are sending messages too fast. Try again in a few seconds.');
+  }
+
+  // The message is already stored, so a failure here must not fail the request.
+  function broadcastChat(matchId, message) {
+    try {
+      getHub()?.publishChat(matchId, message);
+    } catch (error) {
+      logger?.error?.('Could not broadcast a chat message:', error.message);
+    }
   }
 
   // Runs for every route with :id. PostgreSQL text cannot hold a NUL byte, so no match has one.
@@ -182,12 +208,40 @@ export function createApp({
       matchId: match.id,
     });
     if (rejected === 'no-user') {
-      throw new HttpError(401, 'This account no longer exists');
+      throw accountGone();
     }
     if (rejected) {
       throw new HttpError(409, PREDICTION_CONFLICTS[rejected]);
     }
     response.status(201).json({ prediction });
+  });
+
+  application.get('/api/matches/:id/chat', async (request, response) => {
+    requireStore();
+    const match = await store.getMatch(request.params.id);
+    if (!match) throw new HttpError(404, 'Match not found');
+    const messages = await store.listChatMessages(match.id);
+    response.set('Cache-Control', 'no-store').json({ messages });
+  });
+
+  // The order of the checks is part of the contract.
+  application.post('/api/matches/:id/chat', requireAuth, async (request, response) => {
+    requireStore();
+    const match = await store.getMatch(request.params.id);
+    if (!match) throw new HttpError(404, 'Match not found');
+    const { text } = validateChatInput(request.body);
+    await takeChatTurn(request.user.id, response);
+    if (await isAbusive(text)) {
+      throw new HttpError(422, 'This message looks abusive and was not sent');
+    }
+    const message = await store.addChatMessage({
+      matchId: match.id,
+      userId: request.user.id,
+      text,
+    });
+    if (!message) throw accountGone();
+    broadcastChat(match.id, message);
+    response.status(201).json({ message });
   });
 
   application.post(

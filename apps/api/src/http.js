@@ -1,4 +1,5 @@
 import { STATUS_CODES } from 'node:http';
+import { cleanText, hasBannedWord } from './chat.js';
 import { BUCKETS } from './predictions.js';
 
 export class HttpError extends Error {
@@ -111,6 +112,10 @@ export function parseNonNegativeIntQuery(raw, name) {
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Joiners and other invisible characters alone would show as nothing.
+const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
+// Longer input is not cleaned, so that nobody makes us work through a huge string.
+const MAX_RAW_TEXT_LENGTH = 1000;
 
 export function validateSignupInput(body) {
   const details = {};
@@ -118,7 +123,9 @@ export function validateSignupInput(body) {
 
   const email = typeof source.email === 'string' ? source.email.trim().toLowerCase() : '';
   const password = typeof source.password === 'string' ? source.password : '';
-  const name = typeof source.name === 'string' ? source.name.trim() : '';
+  // Shown beside every chat message and on the leaderboard, so cleaned like a message.
+  const rawName = typeof source.name === 'string' ? source.name : '';
+  const name = rawName.length <= MAX_RAW_TEXT_LENGTH ? cleanText(rawName) : rawName;
 
   if (!email || !EMAIL_PATTERN.test(email)) {
     details.email = 'A valid email address is required';
@@ -128,10 +135,12 @@ export function validateSignupInput(body) {
   } else if (password.length > 128) {
     details.password = 'Password must be at most 128 characters long';
   }
-  if (!name) {
+  if (!VISIBLE.test(name)) {
     details.name = 'Name is required';
   } else if (name.length > 80) {
     details.name = 'Name must be at most 80 characters long';
+  } else if (hasBannedWord(name)) {
+    details.name = 'Choose another name';
   }
 
   if (Object.keys(details).length > 0) {
@@ -163,6 +172,19 @@ export function validatePredictionInput(body, oversPerInnings) {
 
   // The game number is the server's, so any sent by the client is dropped here.
   return { innings, over, bucket };
+}
+
+const MAX_CHAT_CHARS = 240;
+
+export function validateChatInput(body) {
+  const raw = body?.text;
+  const text = typeof raw === 'string' && raw.length <= MAX_RAW_TEXT_LENGTH ? cleanText(raw) : '';
+  // Code points, as PostgreSQL counts them: an emoji is not two characters.
+  const length = [...text].length;
+  if (!VISIBLE.test(text) || length > MAX_CHAT_CHARS) {
+    throw new HttpError(400, `A message must be 1 to ${MAX_CHAT_CHARS} characters long`);
+  }
+  return { text };
 }
 
 export function validateLoginInput(body) {
