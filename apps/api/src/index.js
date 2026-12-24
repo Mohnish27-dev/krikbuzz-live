@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAi } from './ai.js';
 import { createApp } from './app.js';
+import { createCommentary } from './commentary-queue.js';
 import { createPool, runMigrations, seedAdminUser, seedDemoMatch } from './db.js';
 import { validateEnv } from './env.js';
 import { createLimiter } from './limiter.js';
@@ -64,6 +65,20 @@ const hub = store ? attachWebSocketHub(server, { store, path: '/ws' }) : null;
 const relay = store && config.redisUrl ? createRelay({ hub, url: config.redisUrl }) : null;
 console.log(`Redis fan-out is ${relay ? 'on' : 'off'}`);
 
+// Every instance runs a commentary worker; they share one queue in Redis.
+const commentary =
+  store && config.redisUrl && providers.length > 0
+    ? createCommentary({
+        store,
+        ai,
+        publish: (matchId, line) => (relay ?? hub).publishCommentary(matchId, line),
+        redisUrl: config.redisUrl,
+      })
+    : null;
+if (!commentary) {
+  console.warn('AI commentary is off: it needs DATABASE_URL, REDIS_URL and an AI provider.');
+}
+
 server.listen(config.port, () => {
   console.log(`Krikbuzz API listening on port ${config.port}`);
   if (store) {
@@ -73,6 +88,8 @@ server.listen(config.port, () => {
       matchId: 'demo',
       intervalMs: config.simulatorIntervalMs,
       onTick: ({ seq, gameNumber, innings, commitMs, actualGapMs }) => {
+        // Returns at once: the ball has already been sent.
+        commentary?.enqueue('demo', seq);
         const gap = actualGapMs === null ? 'first' : `${actualGapMs}ms`;
         console.log(
           `demo seq=${seq} game=${gameNumber} inn=${innings} commit=${commitMs}ms gap=${gap}`,
@@ -85,6 +102,7 @@ server.listen(config.port, () => {
 async function shutdown(signal) {
   console.log(`Received ${signal}; shutting down...`);
   if (simulator) await simulator.stop().catch(console.error);
+  if (commentary) await commentary.close();
   if (relay) await relay.close();
   if (limiter) await limiter.close();
   if (hub) await hub.close();

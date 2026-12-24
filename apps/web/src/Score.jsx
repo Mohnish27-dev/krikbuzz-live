@@ -376,7 +376,7 @@ function describe(ball) {
     ball.totalRuns + ' runs'
   );
 }
-export function Feed({ balls, card }) {
+export function Feed({ balls, card, lines }) {
   const [filter, setFilter] = useState('All');
   const [limit, more] = useState(12);
   const all = groupedOvers(balls)
@@ -421,6 +421,14 @@ export function Feed({ balls, card }) {
               {b.bowlerName} to {b.batterName}
               <br />
               <b>{describe(b)}</b>
+              {lines.has(b.seq) && (
+                <p className="commentary">
+                  <span className="ai" role="img" aria-label="AI commentary">
+                    AI
+                  </span>{' '}
+                  {lines.get(b.seq)}
+                </p>
+              )}
             </div>
           </div>
         </Fragment>

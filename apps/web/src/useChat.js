@@ -49,7 +49,7 @@ export function useChat({ id, joined, token, expire, subscribe }) {
       }
       since.current = null;
     });
-    const unsubscribe = subscribe(add);
+    const unsubscribe = subscribe('chat', ({ message }) => add(message));
     reads.current = loads;
     loads.now();
     return () => {

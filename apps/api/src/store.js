@@ -51,6 +51,7 @@ const PACIFIC_DAY = pacificDay('NOW()');
 
 const BOARD_SIZE = 10;
 const CHAT_HISTORY = 50;
+const COMMENTARY_HISTORY = 1000;
 
 // $2 is the window in milliseconds. clock_timestamp is read after the row lock is held.
 const chatWindowStart = "clock_timestamp() - $2 * INTERVAL '1 millisecond'";
@@ -425,6 +426,61 @@ export function createPgStore(pool) {
         [matchId, CHAT_HISTORY],
       );
       return rows.reverse().map(mapChatRow);
+    },
+
+    // The stored ball and how far its commentary job is, or null.
+    async getCommentaryJob(matchId, seq) {
+      const { rows } = await quickQuery(
+        `SELECT b.*, j.status FROM commentary_jobs j JOIN balls b USING (match_id, seq)
+         WHERE j.match_id = $1 AND j.seq = $2`,
+        [matchId, seq],
+      );
+      return rows[0] ? { ball: mapBallRow(rows[0]), status: rows[0].status } : null;
+    },
+
+    // Returns false when the ball already has its line, so that it is published only once.
+    async saveCommentary(matchId, seq, text) {
+      const { rowCount } = await quickQuery(
+        `UPDATE commentary_jobs SET status = 'done', commentary = $3, updated_at = NOW()
+         WHERE match_id = $1 AND seq = $2 AND status <> 'done'`,
+        [matchId, seq, text],
+      );
+      return rowCount > 0;
+    },
+
+    // Counts an unusable answer. At `limit` the ball is given up for good.
+    async rejectCommentary(matchId, seq, limit) {
+      await quickQuery(
+        `UPDATE commentary_jobs SET attempts = attempts + 1, updated_at = NOW(),
+           status = CASE WHEN attempts + 1 >= $3 THEN 'failed' ELSE status END
+         WHERE match_id = $1 AND seq = $2 AND status = 'pending'`,
+        [matchId, seq, limit],
+      );
+    },
+
+    // Newest first. Nothing older than an hour: it is no longer on anyone's screen, and a
+    // live site has a large backlog from before commentary existed.
+    async listPendingCommentary(minAgeMs, limit) {
+      const { rows } = await quickQuery(
+        `SELECT match_id, seq FROM commentary_jobs
+         WHERE status = 'pending' AND created_at > NOW() - INTERVAL '1 hour'
+           AND created_at <= NOW() - $1 * INTERVAL '1 millisecond'
+         ORDER BY created_at DESC, seq DESC LIMIT $2`,
+        [minAgeMs, limit],
+      );
+      return rows.map((row) => ({ matchId: row.match_id, seq: row.seq }));
+    },
+
+    // The newest finished lines after `since`, oldest first.
+    async listCommentary(matchId, since) {
+      const { rows } = await pool.query(
+        // bigint: a safe JS integer can exceed the range of the seq column.
+        `SELECT seq, commentary AS text FROM commentary_jobs
+         WHERE match_id = $1 AND seq > $2::bigint AND status = 'done'
+         ORDER BY seq DESC LIMIT $3`,
+        [matchId, since, COMMENTARY_HISTORY],
+      );
+      return rows.reverse();
     },
 
     // Adds one attempt. The sums happen in SQL, so attempts at the same time are all counted.

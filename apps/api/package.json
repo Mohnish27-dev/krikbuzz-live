@@ -9,6 +9,7 @@
     "ai:check": "node --env-file-if-exists=../../.env src/ai-check.js"
   },
   "dependencies": {
+    "bullmq": "^6.9.1",
     "express": "^5.0.0",
     "pg": "^8.0.0",
     "redis": "^6.4.0",

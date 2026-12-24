@@ -129,15 +129,15 @@ Fan chat, AI commentary and Ask the match. Targets M5 (10 marks), M6 (18 marks) 
 
 New delivery → database commit → immediate WebSocket broadcast, and separately → queue → AI worker → validate → save → broadcast commentary. The live score keeps updating when the AI provider is slow or down.
 
-- [ ] Background job queue
-- [ ] BullMQ worker
-- [ ] One commentary result per delivery
-- [ ] Grounded commentary generation
-- [ ] Validation of generated content
-- [ ] Commentary persistence
-- [ ] Live commentary updates
-- [ ] Retry failed jobs
-- [ ] Prevent duplicate commentary
+- [x] Background job queue
+- [x] BullMQ worker
+- [x] One commentary result per delivery
+- [x] Grounded commentary generation
+- [x] Validation of generated content
+- [x] Commentary persistence
+- [x] Live commentary updates
+- [x] Retry failed jobs
+- [x] Prevent duplicate commentary
 
 ## Phase 4.4: Ask the match
 

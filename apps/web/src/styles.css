@@ -564,6 +564,18 @@ select {
 .delivery small {
   font-size: 10px;
 }
+.panel .commentary {
+  margin-top: 4px;
+  color: var(--muted);
+}
+.ai {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--accent);
+  background: #eae6ff;
+  border-radius: 5px;
+  padding: 1px 5px;
+}
 .prediction {
   position: relative;
   background: linear-gradient(118deg, #f5f3ff 8%, #edeaff 96%);

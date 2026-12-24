@@ -31,11 +31,16 @@ export function useMatch(id) {
   const [joined, setJoined] = useState(0);
   const [pushed, setPushed] = useState(null);
   const retryNow = useRef(null);
-  // Chat is handed to listeners one by one: state would keep only the last of a batch.
-  const chatListeners = useRef(new Set());
-  const subscribe = useCallback((listener) => {
-    chatListeners.current.add(listener);
-    return () => chatListeners.current.delete(listener);
+  // These are handed to listeners one by one: state would keep only the last of a batch.
+  const listeners = useRef(
+    new Map([
+      ['chat', new Set()],
+      ['commentary', new Set()],
+    ]),
+  );
+  const subscribe = useCallback((type, listener) => {
+    listeners.current.get(type).add(listener);
+    return () => listeners.current.get(type).delete(listener);
   }, []);
   useEffect(() => {
     let active = true,
@@ -119,9 +124,11 @@ export function useMatch(id) {
           heardAt = Date.now();
           try {
             const event = JSON.parse(data);
-            // Chat has no place among the balls: it only shows that the connection is alive.
-            if (event.type === 'chat') {
-              chatListeners.current.forEach((listener) => listener(event.message));
+            // Chat and commentary have no place among the balls: they only show that the
+            // connection is alive.
+            const heard = listeners.current.get(event.type);
+            if (heard) {
+              heard.forEach((listener) => listener(event));
               return watch(live ? LIVE_MS : patience);
             }
             // Snapshot precedes replay. Keep our cursor until the missing balls have arrived.

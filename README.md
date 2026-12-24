@@ -315,3 +315,23 @@ The checks run in this order:
 | Recovery   | A message pushed while a fan was offline is in the history, which the page reads again after every reconnect.                                             |
 
 The code is in `chat.js` (text rules and moderation), `limiter.js` and `redis.js` in `apps/api/src`, and in `Chat.jsx` and `useChat.js` in `apps/web/src`. A Redis user with restricted keys must also be allowed `krikbuzz:chat:*` and the `EVAL` command. The evals need `TEST_DATABASE_URL`, `TEST_REDIS_URL` and a browser. They empty database 15 of that Redis.
+
+## Phase 4.3 AI commentary
+
+Every ball gets one line of AI commentary under its facts in the feed. The ball itself is saved and sent first, exactly as before. The line follows on its own path, so a slow or dead AI never holds up the score:
+
+ball saved → ball sent to fans → job in Redis → worker asks the AI → line checked → line saved → line sent to fans
+
+| Topic         | Rule                                                                                                                                                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Grounding     | The AI is told what happened, but no name and no score. It writes a sentence with `{batter}`, `{bowler}` and `{result}` in it, and the server fills those in from the stored ball.                                 |
+| Checking      | A line with a digit, a number word, a player's name, a shot, a fielding position or a claim that is not true of that ball is thrown away. Word lists cannot catch every invented phrase.                           |
+| One line only | The save works only while the ball has no line, and only the run that saved it sends it. Two servers or a repeated job cannot produce two.                                                                         |
+| Retries       | Three tries with growing pauses. Every 30 seconds a sweep adds balls from the last hour that still have no line. After five unusable answers a ball goes without one.                                              |
+| Redis         | [BullMQ](https://docs.bullmq.io) carries the jobs. `commentary_jobs` in PostgreSQL says what is left to do, so losing Redis loses nothing. Without `REDIS_URL` or an AI provider the site runs without commentary. |
+
+`GET /api/matches/:id/commentary?since=<seq>` returns up to 1000 lines after that ball. Over `/ws` a line arrives as `{ "type": "commentary", "seq": 12, "text": "..." }`, where `seq` is the ball it belongs to.
+
+The code is in `commentary.js` (the text rules) and `commentary-queue.js` (queue, worker and sweep) in `apps/api/src`, and in `useCommentary.js` in `apps/web/src`.
+
+Redis must be 6.2 or newer with `maxmemory-policy noeviction`, which is its default. On the VM: `sudo apt install redis-server`, then `REDIS_URL=redis://127.0.0.1:6379` in `.env`. A Redis user with restricted keys must also be allowed `krikbuzz:commentary:*`. Give each environment its own Redis, or they will share one queue.

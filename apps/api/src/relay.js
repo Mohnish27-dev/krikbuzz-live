@@ -14,7 +14,9 @@ function isChatMessage(chat, matchId) {
   );
 }
 
-// Carries the simulator's and the chat's events to the other API instances. It has the hub's
+const isCommentary = (line) => Number.isInteger(line?.seq) && typeof line.text === 'string';
+
+// Carries the simulator's, the chat's and the commentary's events to the other API instances. It has the hub's
 // publish functions. PostgreSQL holds every ball and message, so nothing lost here is gone:
 // the other hub recovers a ball on the next one, and a chat message is in the history.
 export function createRelay({ hub, url, logger = console }) {
@@ -50,7 +52,7 @@ export function createRelay({ hub, url, logger = console }) {
   function receive(message, channel) {
     if (closed) return;
     try {
-      const { from, type, ball, message: chat } = JSON.parse(message);
+      const { from, type, ball, message: chat, line } = JSON.parse(message);
       if (from === instanceId) return;
       const matchId = channel.slice(CHANNEL_PREFIX.length);
       if (type === 'leaderboard') {
@@ -59,6 +61,8 @@ export function createRelay({ hub, url, logger = console }) {
         hub.publishBall(matchId, ball);
       } else if (type === 'chat' && isChatMessage(chat, matchId)) {
         hub.publishChat(matchId, chat);
+      } else if (type === 'commentary' && isCommentary(line)) {
+        hub.publishCommentary(matchId, line);
       } else {
         logger.warn?.(`Dropped a malformed Redis event on "${channel}"`);
       }
@@ -136,6 +140,10 @@ export function createRelay({ hub, url, logger = console }) {
     publishChat(matchId, message) {
       hub.publishChat(matchId, message);
       send(matchId, { type: 'chat', message });
+    },
+    publishCommentary(matchId, line) {
+      hub.publishCommentary(matchId, line);
+      send(matchId, { type: 'commentary', line });
     },
     async close() {
       closed = true;

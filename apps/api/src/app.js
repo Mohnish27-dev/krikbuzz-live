@@ -179,6 +179,15 @@ export function createApp({
     response.json({ balls: result.balls });
   });
 
+  application.get('/api/matches/:id/commentary', async (request, response) => {
+    requireStore();
+    const since = parseNonNegativeIntQuery(request.query.since, 'since');
+    const match = await store.getMatch(request.params.id);
+    if (!match) throw new HttpError(404, 'Match not found');
+    const commentary = await store.listCommentary(match.id, since);
+    response.set('Cache-Control', 'no-store').json({ commentary });
+  });
+
   application.get('/api/matches/:id/leaderboard', optionalAuth, async (request, response) => {
     requireStore();
     const board = await store.getLeaderboard(request.params.id, request.user?.id);

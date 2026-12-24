@@ -19,6 +19,7 @@ import { Predict } from './Predict';
 import { Board } from './Board';
 import { request, useMatch } from './useMatch';
 import { useFan } from './useFan';
+import { useCommentary } from './useCommentary';
 import { cardFor, short } from './cricket';
 import '@fontsource-variable/dm-sans';
 import './styles.css';
@@ -131,9 +132,11 @@ function Centre({ id, live, tab, navigate, account, expired, expire, signIn }) {
     token: account?.token ?? null,
     expire,
   });
+  // Here and not in the feed, so that lines pushed while another tab is open are kept.
+  const lines = useCommentary({ id, state, joined, subscribe });
   const prediction = <Predict play={play} details={tab === 2} expired={expired} signIn={signIn} />;
   const board = <Board play={play} userId={account?.id} />;
-  const feed = <Feed balls={gameBalls} card={card} />;
+  const feed = <Feed balls={gameBalls} card={card} lines={lines} />;
   const ask = <Ask key={match.currentGame} card={card} balls={gameBalls} />;
   useEffect(() => {
     document.title =
