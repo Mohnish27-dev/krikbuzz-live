@@ -1,16 +1,18 @@
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createAi } from './ai.js';
 import { createApp } from './app.js';
 import { createPool, runMigrations, seedAdminUser, seedDemoMatch } from './db.js';
 import { validateEnv } from './env.js';
+import { createProviders } from './providers.js';
 import { createRelay } from './relay.js';
 import { createPgStore } from './store.js';
 import { startSimulator } from './simulator.js';
 import { attachWebSocketHub } from './ws.js';
 
 const config = validateEnv(process.env);
-for (const warning of config.warnings) {
+for (const warning of [...config.warnings, config.ai.warning].filter(Boolean)) {
   console.warn(`Config warning: ${warning}`);
 }
 
@@ -31,6 +33,11 @@ if (pool) {
   );
 }
 
+const providers = createProviders(config.ai);
+const ai = createAi({ providers, usage: store });
+const providerList = providers.map(({ name, model }) => `${name} (${model})`).join(', ');
+console.log(`AI providers: ${providerList || 'none'}`);
+
 let simulator = null;
 const app = createApp({
   store,
@@ -39,6 +46,7 @@ const app = createApp({
   jwtSecret: config.jwtSecret,
   jwtExpiresInSeconds: config.jwtExpiresInSeconds,
   corsOrigins: config.corsOrigins,
+  ai,
 });
 const server = http.createServer(app);
 const hub = store ? attachWebSocketHub(server, { store, path: '/ws' }) : null;

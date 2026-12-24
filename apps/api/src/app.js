@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
+import { estimateCostUsd } from './providers.js';
 import { matchScorecard, matchSummary } from './scorecard.js';
 import { SimulatorConflict } from './simulator.js';
 import {
@@ -33,6 +34,7 @@ export function createApp({
   store = null,
   getSimulator = () => null,
   staticDir = null,
+  ai = null,
   jwtSecret = null,
   jwtExpiresInSeconds = 60 * 60 * 24 * 7,
   corsOrigins = [],
@@ -213,6 +215,16 @@ export function createApp({
       }
     },
   );
+
+  application.get('/api/ai/usage', requireAuth, requireRole('admin'), async (request, response) => {
+    requireStore();
+    const providers = ai ? await ai.status() : [];
+    const usage = (await store.listAiUsage()).map((row) => ({
+      ...row,
+      costUsd: estimateCostUsd(row.model, row.inputTokens, row.outputTokens),
+    }));
+    response.set('Cache-Control', 'no-store').json({ providers, usage });
+  });
 
   if (staticDir && fs.existsSync(staticDir)) {
     const indexHtml = path.join(staticDir, 'index.html');

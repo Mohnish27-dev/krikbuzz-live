@@ -35,6 +35,12 @@ function mapSummaryRow(row) {
   };
 }
 
+// Google's daily quotas reset at midnight Pacific time. Takes an SQL expression for the
+// instant, so that a test can ask about fixed ones.
+export const pacificDay = (instant) => `(${instant} AT TIME ZONE 'America/Los_Angeles')::date`;
+// The database clock is used.
+const PACIFIC_DAY = pacificDay('NOW()');
+
 const BOARD_SIZE = 10;
 
 // Ties share a rank (1-1-3); name and id only fix the order in which tied fans are listed.
@@ -153,6 +159,23 @@ export function createPgStore(pool) {
       const snapshot = match ? await read(client, match) : null;
       await client.query('COMMIT');
       return snapshot;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // For AI bookkeeping, which must not keep a pool connection when the database hangs.
+  async function quickQuery(sql, values) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SET LOCAL statement_timeout = '2s'");
+      const result = await client.query(sql, values);
+      await client.query('COMMIT');
+      return result;
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
@@ -339,6 +362,53 @@ export function createPgStore(pool) {
       } finally {
         client.release();
       }
+    },
+
+    // Adds one attempt. The sums happen in SQL, so attempts at the same time are all counted.
+    async recordAiUsage({ provider, model, feature, failed, inputTokens, outputTokens }) {
+      await quickQuery(
+        `INSERT INTO ai_usage AS u
+           (day, provider, model, feature, requests, failures, input_tokens, output_tokens)
+         VALUES (${PACIFIC_DAY}, $1, $2, $3, 1, $4, $5, $6)
+         ON CONFLICT (day, provider, model, feature) DO UPDATE SET
+           requests = u.requests + 1,
+           failures = u.failures + EXCLUDED.failures,
+           input_tokens = u.input_tokens + EXCLUDED.input_tokens,
+           output_tokens = u.output_tokens + EXCLUDED.output_tokens,
+           updated_at = NOW()`,
+        [provider, model, feature, failed ? 1 : 0, inputTokens, outputTokens],
+      );
+    },
+
+    // Today's requests of one provider, failures included.
+    async countAiRequests(provider) {
+      const { rows } = await quickQuery(
+        `SELECT COALESCE(SUM(requests), 0)::int AS requests FROM ai_usage
+         WHERE day = ${PACIFIC_DAY} AND provider = $1`,
+        [provider],
+      );
+      return rows[0].requests;
+    },
+
+    // The last 7 days, newest first. The day is read as text: pg would turn a DATE into a
+    // local midnight, which can print as the day before.
+    async listAiUsage() {
+      const { rows } = await pool.query(
+        `SELECT to_char(day, 'YYYY-MM-DD') AS day, provider, model, feature,
+           requests, failures, input_tokens, output_tokens
+         FROM ai_usage WHERE ai_usage.day > ${PACIFIC_DAY} - 7
+         ORDER BY ai_usage.day DESC, provider, model, feature`,
+      );
+      return rows.map((row) => ({
+        day: row.day,
+        provider: row.provider,
+        model: row.model,
+        feature: row.feature,
+        requests: Number(row.requests),
+        failures: Number(row.failures),
+        inputTokens: Number(row.input_tokens),
+        outputTokens: Number(row.output_tokens),
+      }));
     },
 
     // Locks the match row, increments last_seq, inserts the delivery, settles

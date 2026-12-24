@@ -81,3 +81,82 @@ APIs: `POST /api/matches/:id/predictions`, `GET /api/matches/:id/leaderboard`
 - [ ] Measure delivery latency
 - [ ] Test simultaneous prediction submissions
 - [ ] Test reconnection during live broadcasting
+
+# Day 4 roadmap
+
+Fan chat, AI commentary and Ask the match. Targets M5 (10 marks), M6 (18 marks) and G2. Phase 4.2 is built before 4.1, because chat moderation needs the AI service.
+
+## Owner's decisions (2026-12-24)
+
+- Gemini is the primary AI provider. The owner adds a second one behind a gateway, used when Gemini fails or is over its limit.
+- When both are down, `ARCHITECTURE.md` applies: chat is moderated before it is stored, so it answers 503, and commentary jobs wait and are retried. No line is invented and no unchecked message is shown.
+- Clear abuse on a local word list is refused with 422 without asking the AI.
+- BullMQ is approved as a dependency. PostgreSQL `commentary_jobs` stays the source of truth. Without `REDIS_URL` the site still runs: commentary is off with a warning, and the chat limit is counted in PostgreSQL.
+- Ask the match covers the whole current game. Partnership, required rate and previous over use the current innings.
+
+## Phase 4.1: Fan chat
+
+| Situation                              | Response            |
+| -------------------------------------- | ------------------- |
+| Valid message                          | Store and broadcast |
+| More than five messages in ten seconds | 429                 |
+| Abusive message                        | 422                 |
+| Unauthenticated submission             | 401                 |
+
+- [ ] Match-specific chat room
+- [ ] Authenticated message submission
+- [ ] Persistent message history
+- [ ] WebSocket broadcasting
+- [ ] Message validation
+- [ ] Input sanitization
+- [ ] Redis rate limiting
+- [ ] AI abuse moderation
+- [ ] Chat error handling
+
+## Phase 4.2: AI infrastructure
+
+- [x] Gemini API integration
+- [x] AI service abstraction
+- [x] Structured responses
+- [x] Prompt templates
+- [x] Timeout handling
+- [x] Retry mechanism
+- [x] API usage tracking
+- [x] Quota and cost monitoring
+- [x] Provider failure handling
+
+## Phase 4.3: AI commentary
+
+New delivery → database commit → immediate WebSocket broadcast, and separately → queue → AI worker → validate → save → broadcast commentary. The live score keeps updating when the AI provider is slow or down.
+
+- [ ] Background job queue
+- [ ] BullMQ worker
+- [ ] One commentary result per delivery
+- [ ] Grounded commentary generation
+- [ ] Validation of generated content
+- [ ] Commentary persistence
+- [ ] Live commentary updates
+- [ ] Retry failed jobs
+- [ ] Prevent duplicate commentary
+
+## Phase 4.4: Ask the match
+
+Supported: highest run scorer, most wickets, sixes hit, required run rate, runs in the previous over, current partnership, highest strike rate.
+
+- [ ] User question processing
+- [ ] Intent identification
+- [ ] Supported-question validation
+- [ ] Predefined statistical queries
+- [ ] Database-grounded answers
+- [ ] Unsupported-question refusal
+- [ ] Protection against fabricated statistics
+- [ ] Prompt injection handling
+- [ ] Answer verification
+
+## Phase 4.5: AI innings summary (G2)
+
+- [ ] Detect innings completion
+- [ ] Collect verified statistics
+- [ ] Generate exactly three highlights
+- [ ] Validate factual information
+- [ ] Display innings summary

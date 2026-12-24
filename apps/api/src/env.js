@@ -71,6 +71,75 @@ function parseRedisUrl(raw) {
   return trimmed;
 }
 
+// Gemini's model name goes into a URL path, so only plain characters are allowed.
+const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$/;
+
+function parseModel(name, raw, fallback = null) {
+  const model = raw?.trim() || fallback;
+  if (model && !MODEL_PATTERN.test(model)) {
+    throw new Error(`Invalid ${name}: use letters, digits and . _ : / @ - only`);
+  }
+  return model;
+}
+
+// A key goes into a request header. fetch repeats a header it refuses in its error message,
+// so a bad one is stopped here, without printing it.
+function parseApiKey(name, raw) {
+  const key = raw?.trim() || null;
+  if (key && !/^[\x21-\x7e]+$/.test(key)) {
+    throw new Error(`Invalid ${name}: must be printable characters without spaces`);
+  }
+  return key;
+}
+
+// Like REDIS_URL, the value may hold a secret, so no message may include it.
+function parseBaseUrl(name, raw) {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`Invalid ${name}: must be a URL such as https://host/v1`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Invalid ${name}: protocol must be http:// or https://`);
+  }
+  // The request path is appended to it, and credentials belong in the API key.
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error(`Invalid ${name}: must not contain credentials, a query or a fragment`);
+  }
+  return parsed.href.replace(/\/+$/, '');
+}
+
+function parseAi(env, hasDatabase) {
+  const geminiKey = parseApiKey('GEMINI_API_KEY', env.GEMINI_API_KEY);
+  const geminiModel = parseModel('GEMINI_MODEL', env.GEMINI_MODEL, 'gemini-3.1-flash-lite');
+  const geminiLimit = parsePositiveInt('GEMINI_DAILY_LIMIT', env.GEMINI_DAILY_LIMIT, null);
+  const url = parseBaseUrl('AI_FALLBACK_URL', env.AI_FALLBACK_URL);
+  const apiKey = parseApiKey('AI_FALLBACK_API_KEY', env.AI_FALLBACK_API_KEY);
+  const model = parseModel('AI_FALLBACK_MODEL', env.AI_FALLBACK_MODEL);
+  const dailyLimit = parsePositiveInt('AI_FALLBACK_DAILY_LIMIT', env.AI_FALLBACK_DAILY_LIMIT, null);
+
+  const given = [url, apiKey, model].filter(Boolean).length;
+  if (given !== 0 && given !== 3) {
+    throw new Error(
+      'AI_FALLBACK_URL, AI_FALLBACK_API_KEY and AI_FALLBACK_MODEL must be set together',
+    );
+  }
+
+  const gemini = geminiKey
+    ? { apiKey: geminiKey, model: geminiModel, dailyLimit: geminiLimit }
+    : null;
+  const gateway = url ? { url, apiKey, model, dailyLimit } : null;
+  // Kept apart from `warnings`: the site is complete without AI, only these features are off.
+  const warning =
+    hasDatabase && !gemini && !gateway
+      ? 'No AI provider is configured (GEMINI_API_KEY or AI_FALLBACK_URL); AI features are unavailable.'
+      : null;
+  return { gemini, gateway, warning };
+}
+
 export function validateEnv(env = process.env) {
   const nodeEnv = env.NODE_ENV ?? 'development';
   const port = parsePort(env.PORT, 3000);
@@ -122,6 +191,7 @@ export function validateEnv(env = process.env) {
     redisUrl,
     simulatorIntervalMs,
     corsOrigins,
+    ai: parseAi(env, Boolean(databaseUrl)),
     jwtSecret: rawJwtSecret,
     jwtExpiresInSeconds,
     adminSeed:

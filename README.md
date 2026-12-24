@@ -264,3 +264,28 @@ The relay is in `apps/api/src/relay.js`. A Redis user with restricted channels m
 | Session     | An expired token signs the fan out quietly and keeps the score and the public leaderboard on screen.                               |
 
 Loading and locking are in `apps/web/src/useFan.js`, the card in `Predict.jsx` and the board in `Board.jsx`. The Phase 3.6 evals need `TEST_DATABASE_URL` and a Chrome or Chromium, set with `BROWSER_EXE` if Playwright has none.
+
+## Phase 4.2 AI service
+
+One service, `apps/api/src/ai.js`, answers every AI request. Gemini is asked first. A second provider behind any gateway that accepts OpenAI-style requests takes over when Gemini fails or is over its limit. The requests to both are in `apps/api/src/providers.js` and the prompts in `apps/api/src/prompts.js`.
+
+| Setting                                                       | Use                                                                              |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `GEMINI_API_KEY`                                              | Turns Gemini on.                                                                 |
+| `GEMINI_MODEL`                                                | Default `gemini-3.1-flash-lite`.                                                 |
+| `AI_FALLBACK_URL`, `AI_FALLBACK_API_KEY`, `AI_FALLBACK_MODEL` | The gateway. Set all three or none. The URL ends before `/chat/completions`.     |
+| `GEMINI_DAILY_LIMIT`, `AI_FALLBACK_DAILY_LIMIT`               | Optional requests a day, counted from midnight Pacific time like Google's quota. |
+
+Run `npm run ai:check` after changing a key. It sends one harmless request to each provider and says which one fails. A wrong Gemini key may show only here and in the usage page, not in the server log.
+
+| Topic     | Rule                                                                                                                                                             |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Answers   | Always JSON in a fixed shape, checked by the server. An answer in another shape is thrown away.                                                                  |
+| Retry     | One retry after a timeout, a network or server error, or a bad answer. Then the next provider.                                                                   |
+| Cooldown  | A provider that is down, over quota or refuses the key is skipped for a while, so it does not slow every request.                                                |
+| Fairness  | Nothing a fan types can put a provider into cooldown for the others.                                                                                             |
+| Both down | The caller gets one clear error within its deadline. Each feature decides what to show.                                                                          |
+| Usage     | `GET /api/ai/usage`, admin only: requests, failures, tokens and estimated cost for each day. The daily limit is soft: calls made at the same moment can pass it. |
+| Secrets   | Keys, prompts and fans' text are never logged.                                                                                                                   |
+
+The tests use fake providers only.

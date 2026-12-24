@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "node --watch --env-file-if-exists=../../.env src/index.js",
     "start": "node src/index.js",
-    "db:migrate": "node src/migrate.js"
+    "db:migrate": "node src/migrate.js",
+    "ai:check": "node --env-file-if-exists=../../.env src/ai-check.js"
   },
   "dependencies": {
     "express": "^5.0.0",
