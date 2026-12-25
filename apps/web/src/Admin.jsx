@@ -9,7 +9,7 @@ import {
   StepForward,
 } from 'lucide-react';
 import { request } from './useMatch';
-import { Panel, TryAgain } from './ui';
+import { Panel, Skeleton, TryAgain } from './ui';
 import { groupedOvers, short } from './cricket';
 
 const STATES = { running: 'Running', paused: 'Paused', standby: 'Standby' };
@@ -221,10 +221,13 @@ function UsageTable({ usage }) {
     // Focusable, so that a keyboard can scroll it on a narrow screen.
     <div className="usage" role="region" aria-label="AI usage by feature" tabIndex={0}>
       <table>
+        <caption className="sr-only">AI requests by day, feature and provider</caption>
         <thead>
           <tr>
             {columns.map((label) => (
-              <th key={label}>{label}</th>
+              <th key={label} scope="col">
+                {label}
+              </th>
             ))}
           </tr>
         </thead>
@@ -274,7 +277,14 @@ function Usage(props) {
           <UsageTable usage={data.usage} />
         </>
       ) : (
-        !failed && <p role="status">Loading the AI usage…</p>
+        !failed && (
+          <>
+            <p className="sr-only" role="status">
+              Loading the AI usage…
+            </p>
+            <Skeleton shape="rows" rows={4} />
+          </>
+        )
       )}
     </Panel>
   );

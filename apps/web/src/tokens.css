@@ -36,6 +36,7 @@
   /* Good news written on a panel. "success" is only for the dark hero. */
   --positive: #0b7350;
   --on-warning: #342407;
+  --on-success: #06291d;
   --disabled-fill: #e3e0f5;
   --on-disabled: #57516f;
   --backdrop: #11133299;
@@ -47,6 +48,12 @@
   --ball-six: #8247f5;
   --ball-out: #d92248;
   --on-ball-strong: #ffffff;
+
+  /* Celebrations, and the light that sweeps across them */
+  --four-fill: linear-gradient(100deg, #0a3f8f, var(--ball-four) 55%, #0a56b8);
+  --six-fill: linear-gradient(100deg, #4a1fa6, var(--ball-six) 55%, #5b27c4);
+  --out-fill: linear-gradient(100deg, #8c0f2e, var(--ball-out) 55%, #a5142f);
+  --sweep: linear-gradient(105deg, transparent 35%, #ffffff55 50%, transparent 65%);
 
   /* Prediction card */
   --prediction-fill: linear-gradient(118deg, #f5f3ff 8%, #edeaff 96%);
@@ -160,8 +167,12 @@
   --time-slide: 0.25s;
   --time-pop-ball: 0.32s;
   --time-pop-score: 0.38s;
-  --time-spin: 0.9s;
-  --time-highlight: 1.45s;
+  --time-celebrate: 1.8s;
+  --time-sweep: 0.7s;
+  --time-shimmer: 1.4s;
+  /* A load quicker than this shows no skeleton. */
+  --time-patience: 0.15s;
+  --time-instant: 0s;
   --time-pulse: 2s;
   --time-float: 5s;
   --ease: ease;
@@ -170,7 +181,6 @@
 
   /* Layers */
   --z-behind: -1;
-  --z-highlight: 1;
   --z-notice: 2;
   --z-nav: 10;
 }

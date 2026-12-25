@@ -14,6 +14,8 @@ function merge(old, next) {
 export function useSummaries({ id, joined, subscribe }) {
   const [summaries, setSummaries] = useState([]);
   const [failed, setFailed] = useState(false);
+  // Until the list has been read, an empty one says nothing about the match.
+  const [loaded, setLoaded] = useState(false);
   const reads = useRef(null);
   const joinedBefore = useRef(false);
   // What was pushed since the request now in flight began; null between requests.
@@ -30,6 +32,7 @@ export function useSummaries({ id, joined, subscribe }) {
         // Replaces what is shown, so a restored database does not keep innings it lost.
         setSummaries(merge(data.summaries, since.current));
         setFailed(false);
+        setLoaded(true);
       } catch {
         if (alive) setFailed(true);
       }
@@ -54,5 +57,5 @@ export function useSummaries({ id, joined, subscribe }) {
     joinedBefore.current = true;
   }, [joined]);
 
-  return { summaries, failed, reload: () => reads.current.now() };
+  return { summaries, failed, loaded, reload: () => reads.current.now() };
 }

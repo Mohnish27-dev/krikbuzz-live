@@ -1,7 +1,7 @@
 import { useState, useLayoutEffect, useRef } from 'react';
 import { MessagesSquare, Send } from 'lucide-react';
 import { useChat } from './useChat';
-import { Panel, TryAgain } from './ui';
+import { Panel, Skeleton, TryAgain } from './ui';
 
 // When what has focus goes away, focus moves to the heading instead of falling to the page.
 function useKeepFocus(heading) {
@@ -50,7 +50,15 @@ function Message({ message, mine }) {
 
 function Messages({ chat, userId, heading }) {
   const { messages, loaded, failed } = chat;
-  if (!loaded && !failed) return <p role="status">Loading messages…</p>;
+  if (!loaded && !failed)
+    return (
+      <>
+        <p className="sr-only" role="status">
+          Loading messages…
+        </p>
+        <Skeleton shape="rows" />
+      </>
+    );
   return (
     <>
       {failed && (

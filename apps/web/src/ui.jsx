@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { Component, useLayoutEffect, useRef } from 'react';
 
 // A card on the page. `action` is the control that sits beside the title.
 export function Panel({ title, icon: Icon, action, headingRef, className, children, ...props }) {
@@ -47,4 +47,42 @@ export function AiMark({ label }) {
       AI
     </span>
   );
+}
+
+// Grey bars in the shape of what is loading. The words for a screen reader stay with the caller.
+export function Skeleton({ shape = 'lines', rows = 3 }) {
+  return (
+    <div className={'skeleton ' + shape} aria-hidden="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <span key={i} />
+      ))}
+    </div>
+  );
+}
+
+// A screen that cannot be drawn says so instead of leaving a blank page. Moving to another
+// screen tries again.
+export class ErrorBoundary extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {
+    document.title = 'Something went wrong · Krikbuzz Live';
+  }
+  componentDidUpdate(before) {
+    if (this.state.failed && before.place !== this.props.place) this.setState({ failed: false });
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="panel pad">
+        <h1 tabIndex={-1}>Something went wrong</h1>
+        <p role="alert">This screen could not be shown.</p>
+        <button className="primary" onClick={() => location.reload()}>
+          Reload the page
+        </button>
+      </div>
+    );
+  }
 }

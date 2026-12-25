@@ -1,13 +1,6 @@
 import { useEffect } from 'react';
-import {
-  ChevronRight,
-  LoaderCircle,
-  MessagesSquare,
-  Play,
-  Sparkles,
-  Target,
-  Trophy,
-} from 'lucide-react';
+import { ChevronRight, MessagesSquare, Play, Sparkles, Target, Trophy } from 'lucide-react';
+import { Skeleton } from './ui';
 import { Equation, LastSix, RetryBar, StatusBadge, Team } from './Score';
 import { cardFor } from './cricket';
 
@@ -22,9 +15,11 @@ function Preview({ live }) {
   const { state, status, retry } = live;
   if (!state)
     return (
-      <div className="panel loader" role="status">
-        <LoaderCircle />
-        Loading match…
+      <div>
+        <p className="sr-only" role="status">
+          Loading match…
+        </p>
+        <Skeleton shape="scoreboard" rows={4} />
       </div>
     );
   const card = cardFor(state);

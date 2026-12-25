@@ -29,8 +29,13 @@ export function LatestSummary({ summaries }) {
   );
 }
 
-export function Summaries({ summaries, failed, reload, heading }) {
-  if (!summaries.length && !failed) return null;
+export function Summaries({ summaries, failed, loaded, reload, heading }) {
+  if (!summaries.length && !failed)
+    return loaded ? (
+      <Panel className="pad noSummary" aria-label="Innings summaries">
+        <p className="muted">An AI summary of each innings appears here once it ends.</p>
+      </Panel>
+    ) : null;
   return (
     <Panel className="pad summary" aria-label="Innings summaries">
       {failed && (

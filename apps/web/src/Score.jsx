@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Activity,
@@ -11,6 +11,8 @@ import {
   Table2,
 } from 'lucide-react';
 import { Crest, Jersey } from './Art';
+import { useOnline } from './Connection';
+import { Celebration } from './Moments';
 import { AiMark, Panel } from './ui';
 import { short, rate, resultText, token, groupedOvers } from './cricket';
 
@@ -25,7 +27,7 @@ function useFresh(value, joined, status) {
   return last.fresh;
 }
 
-export function Team({ name, score, batting, fresh }) {
+export function Team({ name, score, batting, fresh, added }) {
   return (
     <div className="team">
       <Crest team={name} />
@@ -36,11 +38,20 @@ export function Team({ name, score, batting, fresh }) {
           {batting && <Bat />}
         </h2>
         {score ? (
-          <div className="score">
-            <strong key={score.runs + '-' + score.wickets} className={fresh ? 'pop' : undefined}>
-              {score.runs}/{score.wickets}
-            </strong>{' '}
-            <span>({score.overs} ov)</span>
+          <div className="figure">
+            <div className="score">
+              <strong key={score.runs + '-' + score.wickets} className={fresh ? 'pop' : undefined}>
+                {score.runs}/{score.wickets}
+              </strong>{' '}
+              <span>({score.overs} ov)</span>
+            </div>
+            {/* Outside the score, so that nothing but the score itself animates in it. The
+                announcer says what happened; this is only for the eye. */}
+            {added && (
+              <b key={added.seq} className="added" aria-hidden="true">
+                +{added.runs}
+              </b>
+            )}
           </div>
         ) : (
           <div className="waiting">Yet to bat</div>
@@ -64,9 +75,9 @@ function Bat() {
     </svg>
   );
 }
-function Ball({ value }) {
+function Ball({ value, fresh }) {
   const color = { 4: 'four', 6: 'six', W: 'out' }[value] || (value.length > 1 ? 'extra' : '');
-  return <span className={'ball ' + color}>{value}</span>;
+  return <span className={'ball ' + color + (fresh ? ' new' : '')}>{value}</span>;
 }
 export function StatusBadge({ status }) {
   return (
@@ -74,6 +85,16 @@ export function StatusBadge({ status }) {
       <i />
       {status}
     </span>
+  );
+}
+
+// An abbreviation for the eye and its full name for a screen reader.
+function Short({ text, name }) {
+  return (
+    <>
+      <abbr aria-hidden="true">{text}</abbr>
+      <span className="sr-only">{name}</span>
+    </>
   );
 }
 
@@ -99,13 +120,16 @@ export function Equation({ card: c }) {
 }
 
 export function LastSix({ card: c }) {
+  // Balls already bowled when the strip appears do not pop in.
+  const [initialSeq] = useState(c.lastSeq);
   return (
     <div className="recent">
       Last 6{' '}
       <div className="group">
-        {c.recentSix.map((value, i) => (
-          <Ball key={c.lastSeq - c.recentSix.length + i} value={value} />
-        ))}
+        {c.recentSix.map((value, i) => {
+          const seq = c.lastSeq - c.recentSix.length + i + 1;
+          return <Ball key={seq} value={value} fresh={seq > initialSeq} />;
+        })}
         {Array.from({ length: 6 - c.recentSix.length }, (_, i) => (
           <span className="emptyBall" key={'empty' + i} />
         ))}
@@ -114,26 +138,52 @@ export function LastSix({ card: c }) {
   );
 }
 
+// A retry that works takes the button away, and focus would fall to the page with it.
+function RetryButton({ retry }) {
+  const button = useRef(null);
+  useLayoutEffect(() => {
+    const element = button.current;
+    return () => {
+      if (document.activeElement !== element) return;
+      // Once the page is updated: a first real match replaces the preview, heading and all.
+      queueMicrotask(() => document.querySelector('h1')?.focus({ preventScroll: true }));
+    };
+  }, []);
+  return (
+    <button ref={button} onClick={retry}>
+      <RefreshCw /> Retry
+    </button>
+  );
+}
+
 export function RetryBar({ status, retry }) {
-  if (status === 'Live' || status === 'Connecting') return null;
+  const online = useOnline();
+  // The bar stays while a retry it started is connecting, so its button keeps the focus.
+  const [asked, setAsked] = useState(null);
+  if (status === 'Live' && asked) setAsked(null);
+  const shown = status === 'Connecting' ? asked : status;
+  // The offline bar says more than this one would.
+  if (!online || !shown || shown === 'Live') return null;
   return (
     <div className="retry">
-      {status === 'Preview'
+      {shown === 'Preview'
         ? 'Live feed unavailable · Local simulation'
         : 'Connection lost · Retrying'}
-      <button onClick={retry}>
-        <RefreshCw /> Retry
-      </button>
+      <RetryButton
+        retry={() => {
+          setAsked(shown);
+          retry();
+        }}
+      />
     </div>
   );
 }
 
 // `slim` leaves the score and the equation, so that a phone shows the screen's own content.
-export function Hero({ card: c, match, status, joined, retry, slim }) {
+export function Hero({ card: c, match, status, joined, retry, slim, moments }) {
   const fresh = useFresh(c.runs + '-' + c.wickets, joined, status);
   const [notice, setNotice] = useState('');
-  const [initialSeq] = useState(c.lastSeq);
-  const highlight = c.lastSeq > initialSeq && { 4: 'FOUR', 6: 'SIX', W: 'OUT' }[c.recentSix.at(-1)];
+  const { moment, added } = moments;
   async function share() {
     try {
       if (navigator.share) await navigator.share({ title: 'Krikbuzz Live', url: location.href });
@@ -174,15 +224,17 @@ export function Hero({ card: c, match, status, joined, retry, slim }) {
             </span>
           )}
         </div>
-        <div className="teams" aria-live="polite">
-          <Team name={c.battingTeam} score={c} batting fresh={fresh} />
-          <span className="vs">
+        <div className="teams">
+          <Team
+            name={c.battingTeam}
+            score={c}
+            batting
+            fresh={fresh}
+            // Only beside the score that this ball made.
+            added={added?.seq === c.lastSeq ? added : null}
+          />
+          <span className="vs" aria-hidden="true">
             VS
-            {highlight && (
-              <span key={c.lastSeq} className={'highlight ' + highlight}>
-                {highlight}
-              </span>
-            )}
           </span>
           <Team name={c.bowlingTeam} score={c.previousInnings} />
         </div>
@@ -191,12 +243,13 @@ export function Hero({ card: c, match, status, joined, retry, slim }) {
       <div className="heroBottom">
         <div className="rates">
           <span title="Current run rate">
-            CRR <strong>{rate(c.runRate)}</strong>
+            <Short text="CRR" name="Current run rate" /> <strong>{rate(c.runRate)}</strong>
           </span>
           {chasing ? (
             <>
               <span title="Required run rate">
-                RRR <strong>{rate(c.requiredRunRate)}</strong>
+                <Short text="RRR" name="Required run rate" />{' '}
+                <strong>{rate(c.requiredRunRate)}</strong>
               </span>
               <span>
                 Target <strong>{c.target}</strong>
@@ -221,7 +274,33 @@ export function Hero({ card: c, match, status, joined, retry, slim }) {
         </div>
       )}
       <RetryBar status={status} retry={retry} />
+      <Celebration moment={moment} />
     </section>
+  );
+}
+
+// Column headings, each with the name to read out where it is an abbreviation.
+const BATTING = [
+  ['Batter'],
+  ['R', 'Runs'],
+  ['B', 'Balls'],
+  ['4s', 'Fours'],
+  ['6s', 'Sixes'],
+  ['SR', 'Strike rate'],
+];
+const BOWLING = [['Bowler'], ['O', 'Overs'], ['R', 'Runs'], ['W', 'Wickets'], ['Econ', 'Economy']];
+
+function Head({ columns }) {
+  return (
+    <thead>
+      <tr>
+        {columns.map(([label, name]) => (
+          <th key={label} scope="col">
+            {name ? <Short text={label} name={name} /> : label}
+          </th>
+        ))}
+      </tr>
+    </thead>
   );
 }
 
@@ -242,13 +321,8 @@ function Players({ c, full }) {
   return (
     <>
       <table>
-        <thead>
-          <tr>
-            {['Batter', 'R', 'B', '4s', '6s', 'SR'].map((label) => (
-              <th key={label}>{label}</th>
-            ))}
-          </tr>
-        </thead>
+        <caption className="sr-only">{c.battingTeam} batting</caption>
+        <Head columns={BATTING} />
         <tbody>
           {batters.map((b) => (
             <tr key={b.id}>
@@ -285,7 +359,8 @@ function Players({ c, full }) {
           </div>
           <div className="row">
             <b>Boundaries</b>
-            {c.boundaries.fours} fours · {c.boundaries.sixes} sixes
+            {c.boundaries.fours} {c.boundaries.fours === 1 ? 'four' : 'fours'} ·{' '}
+            {c.boundaries.sixes} {c.boundaries.sixes === 1 ? 'six' : 'sixes'}
           </div>
           <div className="row">
             <b>Total</b>
@@ -296,13 +371,8 @@ function Players({ c, full }) {
         </div>
       ) : null}
       <table className="bowling">
-        <thead>
-          <tr>
-            {['Bowler', 'O', 'R', 'W', 'Econ'].map((label) => (
-              <th key={label}>{label}</th>
-            ))}
-          </tr>
-        </thead>
+        <caption className="sr-only">{c.bowlingTeam} bowling</caption>
+        <Head columns={BOWLING} />
         <tbody>
           {bowlers.map((b) => (
             <tr key={b.id}>
@@ -322,7 +392,11 @@ function Players({ c, full }) {
           ))}
         </tbody>
       </table>
-      {!bowlers.length && <p className="pad muted">Waiting for the first delivery</p>}
+      {!bowlers.length && (
+        <p className="pad muted">
+          Waiting for the first delivery. The figures fill in from it, ball by ball.
+        </p>
+      )}
     </>
   );
 }
@@ -381,7 +455,11 @@ export function Scorecard({ card, heading }) {
             <span>{w.overs} ov</span>
           </div>
         ))}
-        {!c.wickets && <p className="muted">No wickets yet</p>}
+        {!c.wickets && (
+          <p className="muted">
+            No wickets yet. Each one is listed here with the score it fell at.
+          </p>
+        )}
       </div>
     </Panel>
   );
@@ -396,6 +474,11 @@ function describe(ball) {
     ball.totalRuns + ' runs'
   );
 }
+const EMPTY_FEED = {
+  All: 'No balls yet. Each delivery appears here as it is bowled.',
+  Boundaries: 'No boundaries yet. Fours and sixes appear here as they are hit.',
+  Wickets: 'No wickets yet. Each dismissal appears here as it happens.',
+};
 // `full` is the Commentary screen: every ball so far, with the innings named at each over.
 export function Feed({ balls, card, lines, full }) {
   const [filter, setFilter] = useState('All');
@@ -452,7 +535,7 @@ export function Feed({ balls, card, lines, full }) {
           </div>
         </Fragment>
       ))}
-      {!all.length && <p className="pad muted">No matching deliveries yet</p>}
+      {!all.length && <p className="pad muted">{EMPTY_FEED[filter]}</p>}
       {!full && all.length > limit && (
         <button className="link pad" onClick={() => more(limit + 18)}>
           Show more deliveries

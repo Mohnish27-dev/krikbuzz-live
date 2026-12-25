@@ -245,5 +245,6 @@ export function useFan({ id, state, status, joined, pushed, token, expire }) {
     boardFailed,
     me,
     reloadBoard: () => session.current.boards.now(),
+    reloadPredictions: () => session.current.predictions.now(),
   };
 }

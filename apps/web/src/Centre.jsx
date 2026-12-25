@@ -8,6 +8,7 @@ import { LatestSummary, Summaries } from './Summary';
 import { Board } from './Board';
 import { Performance } from './Performance';
 import { Admin } from './Admin';
+import { useMoments } from './Moments';
 import { useFan } from './useFan';
 import { useCommentary } from './useCommentary';
 import { useSummaries } from './useSummaries';
@@ -81,6 +82,7 @@ export function Centre({ id, live, screen, go, account, expire, signIn }) {
   const lines = useCommentary({ id, state, joined, subscribe });
   const innings = useSummaries({ id, joined, subscribe });
   const chat = useAsk({ id, game: match.currentGame });
+  const moments = useMoments(subscribe);
   const scorecardHeading = useRef(null);
   const teams = short(card.battingTeam) + ' v ' + short(card.bowlingTeam);
   useEffect(() => {
@@ -149,6 +151,7 @@ export function Centre({ id, live, screen, go, account, expire, signIn }) {
         joined={joined}
         retry={retry}
         slim={screen !== 'live'}
+        moments={moments}
       />
       {/* One short line for screen readers, kept outside the screens so it is never remounted. */}
       <p className="sr-only" role="status">

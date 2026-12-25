@@ -1,5 +1,6 @@
+import { useRef } from 'react';
 import { ChartColumn } from 'lucide-react';
-import { Panel } from './ui';
+import { Panel, Skeleton, TryAgain } from './ui';
 
 // The fan's own figures for this game. A void over counts for nothing. The points are added up
 // here, because the board arrives at another moment and could disagree with the hits.
@@ -15,7 +16,7 @@ function figures(predictions, me) {
   ];
 }
 
-function Mine({ play, signIn, predict }) {
+function Mine({ play, signIn, predict, heading }) {
   const { signedIn, status, list, listFailed, game, board, me } = play;
   if (!signedIn)
     return (
@@ -29,8 +30,21 @@ function Mine({ play, signIn, predict }) {
   // Zeros would be read as facts, so nothing is counted until the list is really here.
   if (status === 'Preview') return <p>Your performance appears when the live feed is back.</p>;
   if (listFailed)
-    return <p>Could not load your predictions, so there is no performance to show.</p>;
-  if (!list) return <p>Loading your performance…</p>;
+    return (
+      <>
+        <p role="alert">Could not load your predictions, so there is no performance to show.</p>
+        <TryAgain retry={play.reloadPredictions} heading={heading} />
+      </>
+    );
+  if (!list)
+    return (
+      <>
+        <p className="sr-only" role="status">
+          Loading your performance…
+        </p>
+        <Skeleton shape="stats" rows={6} />
+      </>
+    );
   const current = list.filter((p) => p.game === game);
   if (!current.length)
     return (
@@ -57,9 +71,15 @@ function Mine({ play, signIn, predict }) {
 }
 
 export function Performance(props) {
+  const heading = useRef(null);
   return (
-    <Panel className="pad performance" title="Your performance" icon={ChartColumn}>
-      <Mine {...props} />
+    <Panel
+      className="pad performance"
+      title="Your performance"
+      icon={ChartColumn}
+      headingRef={heading}
+    >
+      <Mine {...props} heading={heading} />
     </Panel>
   );
 }

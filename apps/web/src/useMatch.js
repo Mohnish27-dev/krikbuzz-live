@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { advance, preview, previewBall } from './cricket.js';
+import { advance, preview, sampleBall } from './cricket.js';
 
 // An error that carries a status is the server's answer; one without never got through.
 export async function request(path, options = {}) {
@@ -34,6 +34,8 @@ export function useMatch(id) {
   const [joined, setJoined] = useState(0);
   const [pushed, setPushed] = useState(null);
   const [missing, setMissing] = useState(false);
+  // Set on each return after the viewer was told of a loss: how many balls had passed.
+  const [back, setBack] = useState(null);
   const retryNow = useRef(null);
   // These are handed to listeners one by one: state would keep only the last of a batch.
   const listeners = useRef(
@@ -41,6 +43,8 @@ export function useMatch(id) {
       ['chat', new Set()],
       ['commentary', new Set()],
       ['summary', new Set()],
+      // Balls that arrive live, as they happen: never one from a catch-up.
+      ['delivery', new Set()],
     ]),
   );
   const subscribe = useCallback((type, listener) => {
@@ -57,14 +61,31 @@ export function useMatch(id) {
       live = false,
       heardAt = 0,
       failures = 0,
-      refresh = false;
+      refresh = false,
+      lostAt = null;
     const path = 'matches/' + encodeURIComponent(id);
+    // With the match from before the ball too: the ball may have ended the innings.
+    function deliver(ball, before, { match: after, recentResults }) {
+      const delivery = { ball, before, after, result: recentResults[0] };
+      listeners.current.get('delivery').forEach((listener) => listener(delivery));
+    }
     function reconnect() {
       if (!active) return;
       setStatus(current ? 'Reconnecting' : 'Preview');
+      if (current) {
+        lostAt ??= current.match.lastSeq;
+        setBack(null);
+      }
       if (!current && !simulation) {
-        setState(preview());
-        simulation = setInterval(() => setState((previous) => previewBall(previous)), 5000);
+        let sample = preview();
+        setState(sample);
+        simulation = setInterval(() => {
+          const ball = sampleBall(sample.match);
+          const before = sample.match;
+          sample = advance(sample, ball);
+          setState(sample);
+          deliver(ball, before, sample);
+        }, 5000);
       }
       retryTimer = setTimeout(
         connect,
@@ -143,13 +164,19 @@ export function useMatch(id) {
             } else if (event.type === 'ball') {
               // A ball went missing on a live connection: a new one replays it.
               if (live && event.seq > current.match.lastSeq + 1) return replace();
+              const before = current.match;
               current = advance(current, event);
+              if (live && current.match !== before) deliver(event, before, current);
             } else if (event.type === 'leaderboard') {
               setPushed(event);
             }
             // Paint a catch-up once, so the score does not race through old balls.
             if (current.match.lastSeq >= high) {
-              if (!live) setJoined((count) => count + 1);
+              if (!live) {
+                setJoined((count) => count + 1);
+                if (lostAt != null) setBack({ balls: current.match.lastSeq - lostAt });
+                lostAt = null;
+              }
               live = true;
               failures = 0;
               setState(current);
@@ -209,6 +236,7 @@ export function useMatch(id) {
     joined,
     pushed,
     missing,
+    back,
     subscribe,
     retry: () => retryNow.current(),
   };

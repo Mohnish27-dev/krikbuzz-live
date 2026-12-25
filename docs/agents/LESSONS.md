@@ -44,7 +44,7 @@ Guard every parse of stored browser data, such as sessionStorage, and fall back 
 
 A rule that refuses older data needs a way out for when the data really goes backwards, for example after a database restore. Found by the verifier in Phase 3.6. Found again in Phase 4.1, where the client kept only the 50 highest message ids, so new messages never appeared after a database reset.
 
-Keep keyboard focus when a button disappears or is disabled. `aria-disabled` keeps focus, and after "Try again" focus must move on to the next control. Found in Phase 3.6. A sticky notice also covered controls that Shift+Tab reached, until `scroll-padding-top` cleared it. Found by the worker in Phase 5.2.
+Keep keyboard focus when a button disappears or is disabled. `aria-disabled` keeps focus, and after "Try again" focus must move on to the next control. Found in Phase 3.6. A sticky notice also covered controls that Shift+Tab reached, until `scroll-padding-top` cleared it. Found by the worker in Phase 5.2. The h1 that took focus was leaving in the same update, because the match component is keyed and the preview was replaced by the real match. Move focus after the update, in a microtask, to an element that exists then. Found by the verifier in Phase 5.3. Two sticky bars with one offset hid a "session expired" notice behind the offline bar, and the orchestrator had called that acceptable without looking. Test sticky elements together, scrolled. Found by the worker in Phase 5.3.
 
 Nothing one user's input can cause may start a shared cooldown, because one fan's text could then switch a provider off for everyone. Bad output, an HTTP 400 and a gateway 403 for flagged input must fail only that call. The orchestrator's Phase 4.2 brief let any failure cool a provider down. The worker found the bad-output and 400 cases, and the verifier found the 403 case as a blocking defect.
 
@@ -78,6 +78,8 @@ An answer belongs to the form that asked, so block the "switch to the other form
 
 Do not cap a password with `maxLength`, because the browser silently cuts a pasted value. Validate the length and show a message instead. Found by the worker in Phase 5.2.
 
+A live region that receives the same text again is not read out again, so empty it between two identical messages. Found by the worker in Phase 5.3.
+
 ## Wrong assumptions
 
 Do not treat `bufferedAmount` shrinking as proof that a WebSocket client is alive, because it only drops when a whole batched write completes. Use the send callback, which shows the data has left the process. It does not prove the client received it. The orchestrator's Phase 3.1 brief made this assumption, and the worker replaced it with the send callback.
@@ -104,11 +106,15 @@ Do not assume a nullable `anyOf` in a JSON schema is accepted by every AI provid
 
 Figures shown side by side must be worked out from one source, because two requests can answer at different moments. In Phase 5.2 "Your performance" showed 13 points beside 0 scored overs, since the numbers came from two requests. Found by the orchestrator in Phase 5.2.
 
+Do not decide "offline" from `navigator.onLine` alone, because it reported offline on localhost without Wi-Fi while the match was live. The app's own connection decides, and the browser flag is only a hint. Found by the worker in Phase 5.3.
+
 ## Style drift
 
 Optional arguments follow the neighbouring modules. One module crashed on `logger: null` while the others allowed it, so check the neighbours' default before writing a new signature. Found in Phase 4.3.
 
 Write the reason for a changed threshold beside its value, as a comment, because a bare number cannot be checked later. Found by the orchestrator in Phase 5.2, where changed thresholds had no reason beside them.
+
+Whoever removes a focus outline must show a clear ring elsewhere. Text boxes lost their outline and the frame around them changed only in a thin colour. Found by the orchestrator's keyboard eval in Phase 5.3.
 
 ## Process
 
@@ -152,10 +158,16 @@ When several phases sit in one working tree, they can be committed separately on
 
 Wait until the page has heard each emulated system change before making the next one, and check that each change differs from the value the page holds. Two theme changes made with no frame between them reached the page as no change at all, so the test proved nothing. Found by the worker in Phase 5.1. In the same test, a wait for "system turns light" hung once a step was added, because the system already was light. Each wait must follow a change that its step really makes, and it needs a deadline.
 
-Give every checklist item its own eval; a reading of the code is not a check. In Phase 5.1 the judge found three items (spacing, reusable components, consistent icons) with no eval. Also run each new eval against the previous phase's code. An eval that passes there is only a regression guard, and it does not prove this phase's work. The orchestrator then added static evals for the three items.
+Give every checklist item its own eval; a reading of the code is not a check. In Phase 5.1 the judge found three items (spacing, reusable components, consistent icons) with no eval. Also run each new eval against the previous phase's code. An eval that passes there is only a regression guard, and it does not prove this phase's work. The orchestrator then added static evals for the three items. In Phase 5.3 no eval noticed when every animation was removed, and the skeleton, empty, error and retry states were checked on one panel only, so the judge rejected the phase. A checklist item about movement needs a check of `getAnimations()`, and an item about "states" needs every panel that loads something. Found in Phase 5.3.
 
 On a machine with under 4 GB of free memory, run at most three or four browser test groups at once, with the headless shell. This caps the parallel runs mentioned above. In Phase 5.1 running many browser files in parallel crashed pages and gave false failures. A test that fails only under full load is load-sensitive: "a relay does not keep the process alive" failed twice under full load and passed alone four times out of four. Report it as load-sensitive, and rerun it alone before calling it a defect or a fix. Found in Phase 5.1. In Phase 5.2 evals that start real servers failed with "Timed out waiting for: start" at the 10 s limit only while several agents were building, and they were clean when run alone. An api test, "no headers times out, is retried, and the fallback answers", failed once under load and passed three times alone. Found in Phase 5.2.
 
 Assert that a message the fan must see is in view at phone size, not only that it exists in the page. Waiting for an element passes when it is present but far down the page; in Phase 5.2 "session expired" sat up to 3447 px down on a phone while the tests and evals passed. Select only visible elements too, because a `.first()` selector that also matched a hidden element made two older evals wait on the wrong one. Found by the worker and the orchestrator in Phase 5.2.
 
 Ask of each eval "what could I delete and still pass?", and delete that part to check. The eval for complete batting and bowling statistics in Phase 5.2 checked only total, extras and fall of wickets, and it would have passed with both tables removed. Found by the judge in Phase 5.2.
+
+An eval whose check that something is absent has never been seen to find that thing can never fail. Before trusting such a check, run the same pattern on a page where the thing is present. Two evals searched text for "FOUR|SIX|WICKET", but the text said "Four!" and CSS capitalised it, so the "nothing is celebrated" checks could never fail. The verifier found this with mutations in Phase 5.3.
+
+Use exact words in eval selectors, leave `.sr-only` text out of visible-text checks, and read backgrounds through `background-image` as well as `background-color`. A loose `/four/i` matched "1 four", a screen-reader-only label counted as visible, and a gradient hid the colour an eval read. Found by the orchestrator in Phase 5.3.
+
+Run every older phase's eval before reporting a new phase, because new markup can break their selectors. In Phase 5.3 a new "+4" inside `.score` broke an eval that watches `.score` for "animates once", and a bottom-bar rule hid the bar whenever any field had focus, which the older evals also caught. Found in Phase 5.3.

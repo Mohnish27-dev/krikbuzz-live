@@ -43,7 +43,7 @@ function record() {
     note(window.seen.status, text('.badge'));
     note(window.seen.status, text('.retry') && 'error bar');
     note(window.seen.score, text('.score strong'));
-    note(window.seen.flash, text('.highlight'));
+    note(window.seen.flash, text('.celebration'));
   }).observe(window.document, {
     subtree: true,
     childList: true,

@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { Trophy } from 'lucide-react';
-import { Panel, TryAgain } from './ui';
+import { Panel, Skeleton, TryAgain } from './ui';
 
 const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
@@ -68,7 +68,12 @@ export function Board({ play, userId }) {
           <TryAgain retry={play.reloadBoard} heading={heading} />
         </>
       ) : (
-        <p role="status">Loading the leaderboard…</p>
+        <>
+          <p className="sr-only" role="status">
+            Loading the leaderboard…
+          </p>
+          <Skeleton shape="rows" rows={4} />
+        </>
       )}
     </Panel>
   );

@@ -38,10 +38,14 @@ export function advance(state, event) {
   };
 }
 
-export function previewBall(state, outcome) {
-  const { match } = state;
+// The next ball of the simulated preview, bowled at random unless an outcome is given.
+export function sampleBall(match, outcome) {
   const { ball } = outcome ? applyDelivery(match, outcome) : computeNextDelivery(match);
-  return advance(state, { ...ball, seq: match.lastSeq + 1, recordedAt: new Date().toISOString() });
+  return { ...ball, seq: match.lastSeq + 1, recordedAt: new Date().toISOString() };
+}
+
+export function previewBall(state, outcome) {
+  return advance(state, sampleBall(state.match, outcome));
 }
 
 export function preview() {

@@ -412,3 +412,30 @@ The Phase 5.1 evals need only a browser (see `BROWSER_EXE`).
 - An address with an unknown match says "Match not found" instead of showing the simulated preview.
 
 Sign in with the account from `ADMIN_EMAIL` to see the Admin screen. The Phase 5.2 evals need `TEST_DATABASE_URL` and a browser.
+
+## Phase 5.3 product experience
+
+The page reacts to the match and always says what state it is in.
+
+| Moment                        | What the fan sees                                                                                     |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------- |
+| A run                         | The score moves and "+1" shows beside it                                                              |
+| Four, six, wicket             | A banner over the score for 1.8 s, in its own colour and drawing. The score itself never waits for it |
+| First load                    | Grey shapes of the content that is coming                                                             |
+| Nothing to show yet           | A sentence that says what will appear, and when                                                       |
+| A request that failed         | What went wrong, and "Try again"                                                                      |
+| No network                    | "You are offline" with the time of the last update                                                    |
+| Server gone, network fine     | "Reconnecting" and a Retry button; the last score stays                                               |
+| Connection back               | "Back online", with the number of balls caught up                                                     |
+| A screen that cannot be drawn | An error card under the header with "Reload the page", instead of a blank page                        |
+| Session expired               | One notice at the top of every screen, in view however far the fan has scrolled                       |
+
+- `useMatch.js` sends a `delivery` event only for a ball that arrives live. A caught-up ball paints the score but never celebrates, because it is old news.
+- `Moments.jsx` turns a `delivery` into the banner, the "+4" and one sentence for screen readers. They hear fours, sixes, wickets, ends of overs and innings, and the connection, not every ball.
+- `Connection.jsx` is the offline and "Back online" bar.
+- `ui.jsx` holds the shared `Skeleton`, `TryAgain` and `ErrorBoundary`.
+- Keyboard: a "Skip to content" link comes first, every stop has a visible ring, and focus moves to a heading when the button that had it goes away.
+- On a phone the bottom bar steps aside while the on-screen keyboard is open.
+- With "reduce motion" on in the system, everything is still said but nothing moves.
+
+Try it: open the match, then switch the browser's developer tools to "Offline" and back. The Phase 5.3 evals need a browser and no database.

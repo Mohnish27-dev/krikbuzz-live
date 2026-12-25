@@ -1,8 +1,9 @@
+import { useRef } from 'react';
 import { Target, LockKeyhole, Check } from 'lucide-react';
 import { BUCKETS } from '../../api/src/predictions.js';
 import { RocketBall } from './Art';
 import { bucketLabel, resultLabel } from './useFan';
-import { Panel } from './ui';
+import { Panel, Skeleton, TryAgain } from './ui';
 
 // Why nothing can be locked while the score is not live.
 const offline = {
@@ -54,15 +55,28 @@ function LockButton({ play, signIn }) {
 
 function History({ play }) {
   const { signedIn, list, listFailed, game } = play;
+  const heading = useRef(null);
   return (
     <div className="history">
-      <h3>My predictions</h3>
+      <h3 ref={heading} tabIndex={-1}>
+        My predictions
+      </h3>
       {!signedIn ? (
         <p>Sign in to see your predictions.</p>
+      ) : !list && listFailed ? (
+        <>
+          <p role="alert">Could not load your predictions.</p>
+          <TryAgain retry={play.reloadPredictions} heading={heading} />
+        </>
       ) : !list ? (
-        <p>{listFailed ? 'Could not load your predictions.' : 'Loading your predictions…'}</p>
+        <>
+          <p className="sr-only" role="status">
+            Loading your predictions…
+          </p>
+          <Skeleton shape="rows" />
+        </>
       ) : !list.length ? (
-        <p>No predictions yet.</p>
+        <p>No predictions yet. Lock a range and it shows here, with its points after the over.</p>
       ) : (
         list.map((p) => (
           <div className="row fall" key={p.game + '-' + p.innings + '-' + p.over}>

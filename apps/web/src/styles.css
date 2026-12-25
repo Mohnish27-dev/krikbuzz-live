@@ -18,6 +18,7 @@
 body {
   margin: 0;
   min-width: 300px;
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
 button,
 select {
@@ -194,8 +195,8 @@ main {
 .expired button {
   flex-shrink: 0;
 }
-/* Tabbing backwards scrolls a control to the top edge, which is where the notice is. */
-html:has(.expired) {
+/* Tabbing backwards scrolls a control to the top edge, which is where a notice is. */
+html:has(.expired, .netbar) {
   scroll-padding-top: 96px;
 }
 .moreScreens {
@@ -339,6 +340,11 @@ select {
 .entry:focus-within {
   border-color: var(--accent);
 }
+/* The box around the field and its button carries the ring that the field gives up. */
+.entry:has(input:focus-visible) {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
 .entry input {
   outline: none;
   flex: 1;
@@ -397,6 +403,10 @@ select {
   font-weight: var(--weight-heading);
   animation: pop var(--time-pop-ball) var(--ease-out);
 }
+/* In the strip under the score only a ball that has just arrived pops in. */
+.recent .ball:not(.new) {
+  animation: none;
+}
 .emptyBall {
   border: 1px dashed var(--hero-dash);
   background: none;
@@ -434,21 +444,130 @@ select {
   padding: 1px var(--space-1);
 }
 
-/* Loading and the account dialog */
-.loader {
+/* Skeletons: not shown at all for a load that is over in a moment */
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  animation: appear var(--time-instant) var(--time-patience) backwards;
+}
+.skeleton span {
+  display: block;
+  height: 14px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(100deg, var(--line) 35%, var(--surface-inset) 50%, var(--line) 65%)
+    right / 300% 100%;
+  animation: shimmer var(--time-shimmer) linear infinite;
+}
+.skeleton.lines span:last-child {
+  width: 60%;
+}
+.skeleton.rows span {
+  height: 44px;
+}
+.skeleton.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.skeleton.stats span {
+  height: 72px;
+}
+/* The score hero: status line, two scores, equation */
+.skeleton.scoreboard {
+  justify-content: space-between;
+  align-items: center;
+  /* About as tall as the hero it stands for, so that little moves when the score arrives. */
+  min-height: 340px;
+  margin: 0 0 var(--gap);
+  padding: var(--space-4);
+  border-radius: var(--radius-xl);
+  background: var(--hero);
+}
+.skeleton.scoreboard span {
+  width: 45%;
+  background: var(--hero-tint);
+}
+.skeleton.scoreboard span:first-child {
+  align-self: flex-start;
+}
+.skeleton.scoreboard span:nth-child(2) {
+  width: 80%;
+  height: 72px;
+  margin-block: var(--space-2);
+}
+.skeleton.scoreboard span:last-child {
+  width: 100%;
+  height: 36px;
+}
+
+.landing .skeleton.scoreboard {
+  min-height: 220px;
+}
+/* A screen that has nothing but a message: a wrong address, or a screen that broke. */
+main .panel h1 {
+  font-size: var(--font-5xl);
+  font-weight: var(--weight-heading);
+}
+main .panel h1 ~ .primary {
+  margin-top: var(--space-4);
+}
+
+/* The bar under the header for a lost or regained network. It stays in view while scrolling. */
+.netbar {
+  position: sticky;
+  top: var(--space-2);
+  z-index: var(--z-notice);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-3);
-  min-height: 45vh;
-  font-weight: var(--weight-semibold);
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-hero);
+  font-weight: var(--weight-bold);
+  font-size: var(--font-md);
+  text-align: center;
+  animation: slide var(--time-enter) var(--ease-out);
 }
-.loader .lucide {
-  width: var(--icon-lg);
-  height: var(--icon-lg);
-  animation: spin var(--time-spin) linear infinite;
-  color: var(--accent);
+/* Below the "session expired" notice, which sticks to the same place. */
+main:has(.expired) .netbar {
+  top: 76px;
 }
+html:has(.expired):has(.netbar) {
+  scroll-padding-top: 132px;
+}
+.netbar.offline {
+  background: var(--warning);
+  color: var(--on-warning);
+}
+.netbar.back {
+  background: var(--success);
+  color: var(--on-success);
+}
+
+/* First in the tab order, off the page until it has the focus. */
+.skip {
+  position: absolute;
+  left: var(--space-2);
+  top: -100px;
+  z-index: var(--z-nav);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font-weight: var(--weight-bold);
+}
+.skip:focus {
+  top: var(--space-2);
+}
+/* Reached by the skip link: the ring is drawn inside, where the screen edge cannot cut it. */
+main:focus-visible {
+  outline-offset: -3px;
+}
+
+/* The account dialog */
 dialog {
   border: 0;
   border-radius: var(--radius-2xl);
@@ -500,6 +619,7 @@ dialog input {
 /* ---------- Screens: score hero ---------- */
 
 .hero {
+  position: relative;
   border-radius: var(--radius-xl);
   overflow: hidden;
   background: var(--hero);
@@ -625,26 +745,123 @@ dialog input {
 .equation b {
   color: var(--hero-highlight);
 }
-.highlight {
+/*
+ * A four, a six or a wicket: a banner over the status line, above the scores, and a ring of
+ * the same colour round the hero. Neither takes clicks or moves anything.
+ */
+.celebration {
   position: absolute;
-  z-index: var(--z-highlight);
-  display: grid;
-  place-items: center;
-  font-size: var(--font-md);
-  letter-spacing: 0.4px;
-  background: var(--ball-four);
+  inset: var(--space-2) var(--space-2) auto;
+  z-index: var(--z-notice);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  height: 46px;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--hero-rule-strong);
   color: var(--on-ball-strong);
-  border-radius: var(--radius-2xl);
-  width: 58px;
-  height: 32px;
-  opacity: 0;
-  animation: highlight var(--time-highlight) var(--ease-out);
+  pointer-events: none;
+  animation: celebrate var(--time-celebrate) var(--ease-out) both;
 }
-.highlight.SIX {
-  background: var(--ball-six);
+.celebration.four {
+  background: var(--four-fill);
 }
-.highlight.OUT {
-  background: var(--ball-out);
+.celebration.six {
+  background: var(--six-fill);
+}
+.celebration.wicket {
+  background: var(--out-fill);
+  animation-name: celebrate-wicket;
+}
+.celebration svg {
+  width: 34px;
+  height: 34px;
+}
+.celebration > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+.celebration b {
+  font-size: var(--font-6xl);
+  font-style: italic;
+  font-weight: var(--weight-black);
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+.celebration span {
+  overflow: hidden;
+  font-size: var(--font-sm);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A light that sweeps across once, twice for a six. */
+.celebration::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--sweep);
+  transform: translateX(-100%);
+  animation: sweep var(--time-sweep) var(--ease-out) var(--time-patience);
+}
+.celebration.six::after {
+  animation-iteration-count: 2;
+}
+.celebration.four .trail {
+  animation: streak var(--time-pop-score) var(--ease-out) 3;
+}
+.celebration.six circle {
+  animation: loft var(--time-sweep) var(--ease-out) both;
+}
+.celebration .bail {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: translate(-3px, -4px) rotate(-28deg);
+  animation: bail var(--time-sweep) var(--ease-out);
+}
+.celebration .bail.right {
+  transform: translate(3px, -6px) rotate(36deg);
+}
+.hero:has(> .celebration)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 2px currentColor,
+    inset 0 0 28px currentColor;
+  pointer-events: none;
+}
+.hero:has(> .celebration.four)::after {
+  color: var(--ball-four);
+}
+.hero:has(> .celebration.six)::after {
+  color: var(--ball-six);
+}
+.hero:has(> .celebration.wicket)::after {
+  color: var(--ball-out);
+}
+/* The runs just added, at the shoulder of the score. It takes no room. */
+.figure {
+  position: relative;
+  width: fit-content;
+}
+.added {
+  position: absolute;
+  left: 100%;
+  top: -6px;
+  margin-left: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--hero-highlight);
+  color: var(--hero);
+  font-size: var(--font-md);
+  pointer-events: none;
+  animation: rise var(--time-celebrate) var(--ease-out) both;
 }
 .heroBottom {
   background: var(--hero-foot);
@@ -665,7 +882,7 @@ dialog input {
   font-size: var(--font-lg);
   color: var(--hero-text);
 }
-.rates span + span {
+.rates > span + span {
   border-left: 1px solid var(--hero-rule-strong);
   padding-left: 5%;
 }
@@ -1043,7 +1260,7 @@ dialog form .link {
   color: var(--on-disabled);
 }
 .landing .hero,
-.landing .loader {
+.landing .skeleton {
   margin: 0;
   min-width: 0;
 }
@@ -1260,7 +1477,44 @@ dialog form .link {
     font-size: var(--font-xl);
   }
 }
+/* Only a touch screen has an on-screen keyboard, and the bottom bar must not sit above it, over
+   the field being typed in. */
+@media (max-width: 909px) and (pointer: coarse) {
+  body:has(input:focus) .bar nav {
+    display: none;
+  }
+}
+@media (max-width: 909px) {
+  /* What the keyboard brings into view stops above the bar. */
+  html {
+    scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+  .bar nav button:focus-visible {
+    outline-offset: -4px;
+  }
+  .bar nav [aria-current] .lucide {
+    width: 44px;
+    padding: 2px 12px;
+    height: 24px;
+    margin-block: -2px;
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+  }
+}
 @media (max-width: 799px) {
+  .hero.slim .celebration {
+    top: var(--space-1);
+    height: 40px;
+  }
+  .hero.slim .celebration b {
+    font-size: var(--font-2xl);
+  }
+  .hero.slim .celebration span {
+    font-size: var(--font-xs);
+  }
+  .skeleton.scoreboard.slim {
+    min-height: 150px;
+  }
   /* The score sits on the bright stands here, so the picture is darker behind it. */
   .sky {
     background-image: var(--hero-shade-narrow), url(./stadium.svg);
@@ -1373,7 +1627,7 @@ dialog form .link {
   .recent .group {
     gap: var(--space-2);
   }
-  .rates span + span {
+  .rates > span + span {
     padding-left: 9%;
   }
 }
@@ -1443,7 +1697,7 @@ dialog form .link {
     font-size: var(--font-base);
     border: none;
   }
-  .rates span + span {
+  .rates > span + span {
     padding-left: var(--space-4);
   }
   .rates strong {
@@ -1520,6 +1774,21 @@ dialog form .link {
   .hero,
   .panel {
     border-radius: var(--radius-2xl);
+  }
+  .celebration {
+    gap: var(--space-4);
+    height: 66px;
+  }
+  .celebration svg {
+    width: 46px;
+    height: 46px;
+  }
+  .celebration b {
+    font-size: var(--font-score);
+    letter-spacing: 4px;
+  }
+  .celebration span {
+    font-size: var(--font-base);
   }
   main {
     padding-top: var(--space-6);
@@ -1619,7 +1888,7 @@ dialog form .link {
   .rates {
     gap: var(--space-6);
   }
-  .rates span + span {
+  .rates > span + span {
     padding-left: var(--space-6);
   }
   .heading {
@@ -1687,19 +1956,95 @@ select {
     box-shadow var(--time-hover),
     transform var(--time-hover);
 }
-@keyframes highlight {
+@keyframes celebrate {
   0% {
     opacity: 0;
-    transform: scale(0.8) rotate(-9deg);
+    transform: translateY(-12px) scale(0.92);
+  }
+  12% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+  20%,
+  85% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@keyframes celebrate-wicket {
+  0% {
+    opacity: 0;
+    transform: scale(1.15);
+  }
+  10% {
+    opacity: 1;
+    transform: translateX(-6px);
+  }
+  15% {
+    transform: translateX(5px);
+  }
+  20% {
+    transform: translateX(-3px);
+  }
+  25%,
+  85% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@keyframes sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes streak {
+  50% {
+    transform: translate(-4px, 3px);
+    opacity: 0.4;
+  }
+}
+@keyframes loft {
+  from {
+    transform: translate(-22px, 22px) scale(0.5);
+  }
+}
+@keyframes bail {
+  from {
+    transform: none;
+  }
+}
+@keyframes rise {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
   }
   15%,
   80% {
     opacity: 1;
-    transform: scale(1.04) rotate(-5deg);
+    transform: none;
   }
   100% {
     opacity: 0;
-    transform: translateY(-7px);
+    transform: translateY(-4px);
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: left;
+  }
+}
+/* Not a movement: it holds something back for its delay. */
+@keyframes appear {
+  from {
+    visibility: hidden;
   }
 }
 @keyframes pulse {
@@ -1724,11 +2069,6 @@ select {
     transform: translate(-3px, 4px) rotate(-5deg);
   }
 }
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1736,5 +2076,9 @@ select {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+  /* Still held back, so that a quick load shows no grey flash here either. */
+  .skeleton {
+    animation: appear var(--time-instant) var(--time-patience) backwards !important;
   }
 }

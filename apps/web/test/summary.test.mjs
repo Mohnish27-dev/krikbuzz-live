@@ -146,7 +146,7 @@ async function setup(t, { saved = [], answer, viewport, live = true } = {}) {
   return { page, saved, asked, first, nextRead, see, cards, titles, click, push, reconnect, back };
 }
 
-test('without a finished innings nothing at all is shown', async (t) => {
+test('without a finished innings no summary card is shown', async (t) => {
   const { page, first, click, see } = await setup(t);
   await first;
   assert.equal(await page.locator('.summary').count(), 0);

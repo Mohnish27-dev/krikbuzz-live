@@ -1,20 +1,13 @@
 import { createRoot } from 'react-dom/client';
 import { useEffect, useRef, useState } from 'react';
-import {
-  Radio,
-  Table2,
-  Target,
-  Trophy,
-  MessagesSquare,
-  UserRound,
-  LoaderCircle,
-  Sun,
-  Moon,
-} from 'lucide-react';
+import { Radio, Table2, Target, Trophy, MessagesSquare, UserRound, Sun, Moon } from 'lucide-react';
 import { Brand } from './Art';
 import { Account } from './Account';
 import { Centre } from './Centre';
+import { Connection, useOnline } from './Connection';
 import { Landing } from './Landing';
+import { Announcer } from './Moments';
+import { ErrorBoundary, Skeleton } from './ui';
 import { useAccount } from './useAccount';
 import { useMatch } from './useMatch';
 import { useRoute } from './useRoute';
@@ -103,19 +96,40 @@ function Expired({ signIn }) {
   );
 }
 
-// One connection for the landing page and the match centre of the same match.
+// One connection for the landing page and the match centre of the same match. The bar and the
+// announcer come first and stay, whatever the screen below them is showing.
 function Page({ id, screen, ...props }) {
   const live = useMatch(id);
+  // Some browsers call it offline without Wi-Fi even when the server is this same computer. A
+  // match that is live settles it, and so might one that is still connecting.
+  const online = useOnline() || ['Live', 'Connecting'].includes(live.status);
+  return (
+    <>
+      <Connection live={live} online={online} />
+      <Announcer live={live} online={online} screen={screen} />
+      <Screen id={id} live={live} screen={screen} {...props} />
+    </>
+  );
+}
+
+function Screen({ id, live, screen, ...props }) {
   const { go } = props;
   if (!screen) return <Landing live={live} {...props} />;
   if (live.missing) return <NotFound watchDemo={() => go('live', DEMO)} />;
   if (!live.state)
     return (
-      <div className="loader" role="status">
-        <h1 className="sr-only">Krikbuzz Live match centre</h1>
-        <LoaderCircle />
-        Loading match…
-      </div>
+      <>
+        <h1 className="sr-only" tabIndex={-1}>
+          Krikbuzz Live match centre
+        </h1>
+        <p className="sr-only" role="status">
+          Loading match…
+        </p>
+        <Skeleton shape={screen === 'live' ? 'scoreboard' : 'scoreboard slim'} rows={4} />
+        <div className="panel pad">
+          <Skeleton shape="rows" rows={5} />
+        </div>
+      </>
     );
   return <Centre key={live.state.match.id} id={id} live={live} screen={screen} {...props} />;
 }
@@ -140,8 +154,17 @@ function App() {
   // A screen of the match on view, or of the match named.
   const go = (screen, match = id) => route.go(match, screen);
   useFocusHeading([route.match, route.screen, account?.id].join(' '));
+  const content = useRef(null);
+  // Without following the link, which would add a step to the history.
+  function skip(event) {
+    event.preventDefault();
+    content.current.focus();
+  }
   return (
     <>
+      <a className="skip" href="#content" onClick={skip}>
+        Skip to content
+      </a>
       <Header
         screen={route.screen}
         go={go}
@@ -149,17 +172,19 @@ function App() {
         account={account}
         signIn={signIn}
       />
-      <main className="shell">
+      <main className="shell" id="content" ref={content} tabIndex={-1}>
         {expired && <Expired signIn={signIn} />}
-        <Page
-          key={id}
-          id={id}
-          screen={route.screen}
-          go={go}
-          account={account}
-          expire={expire}
-          signIn={signIn}
-        />
+        <ErrorBoundary place={[route.match, route.screen].join(' ')}>
+          <Page
+            key={id}
+            id={id}
+            screen={route.screen}
+            go={go}
+            account={account}
+            expire={expire}
+            signIn={signIn}
+          />
+        </ErrorBoundary>
       </main>
       {modal && (
         <Account

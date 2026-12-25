@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Sparkles, ArrowUp, ArrowRight, ChevronRight } from 'lucide-react';
-import { Panel } from './ui';
+import { Panel, TryAgain } from './ui';
 
 const SUGGESTED = [
   'Who is the highest run scorer?',
@@ -40,7 +40,7 @@ function Conversation({ pairs, full }) {
 }
 
 // The server works out every answer from the stored deliveries. Nothing is answered here.
-function Questions({ chat, full, open }) {
+function Questions({ chat, full, open, heading }) {
   const { pairs, problem, text, waiting } = chat;
   return (
     <>
@@ -52,9 +52,12 @@ function Questions({ chat, full, open }) {
       )}
       <Conversation pairs={pairs} full={full} />
       {problem && (
-        <p role="alert">
-          <b>{problem.question}</b> {problem.message}
-        </p>
+        <>
+          <p role="alert">
+            <b>{problem.question}</b> {problem.message}
+          </p>
+          <TryAgain retry={() => chat.ask(problem.question)} heading={heading} />
+        </>
       )}
       {!full && pairs.length > 0 && (
         <button className="link more" onClick={open}>
@@ -96,12 +99,13 @@ function Questions({ chat, full, open }) {
 }
 
 export function Ask({ status, chat, full, open }) {
+  const heading = useRef(null);
   return (
-    <Panel className="pad ask" id="ask" title="Ask the match" icon={Sparkles}>
+    <Panel className="pad ask" id="ask" title="Ask the match" icon={Sparkles} headingRef={heading}>
       {status === 'Preview' ? (
         <p>Ask the match needs the live match. It is off in this simulated preview.</p>
       ) : (
-        <Questions chat={chat} full={full} open={open} />
+        <Questions chat={chat} full={full} open={open} heading={heading} />
       )}
     </Panel>
   );
