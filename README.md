@@ -374,3 +374,17 @@ When an innings ends, fans get a card with three highlights. It appears on the L
 It shares the commentary queue, so it needs Redis and an AI provider, retries the same way and gives up after five unusable answers. The AI chooses the facts, so the card of a second innings does not always say who won.
 
 The code is in `apps/api/src/summary.js`, and in `Summary.jsx` and `useSummaries.js` in `apps/web/src`.
+
+## Phase 5.1 design system
+
+Every design decision is a CSS variable in `apps/web/src/tokens.css`: colours by role, type sizes, a 4 px spacing scale, corners, shadows, icon sizes and animation times. `styles.css` only reads them, so a colour is changed in one place.
+
+| Part        | How it works                                                                                                                                                                              |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dark theme  | The same variables with other values under `data-theme="dark"`. It follows the system until the fan presses the sun or moon button. The choice is kept in `localStorage` as `krik-theme`. |
+| No flash    | A short script in `index.html` sets the theme before the first paint, because the app itself loads later.                                                                                 |
+| Components  | `ui.jsx` has the pieces several screens share: `Panel`, `TryAgain` and `AiMark`.                                                                                                          |
+| Readability | Text has a contrast of at least 4.5:1 in both themes. Tests measure it in a browser. Text on the stadium picture is checked by eye.                                                       |
+| Animation   | All keyframes are together at the end of `styles.css`, and the system's "reduce motion" setting turns them off.                                                                           |
+
+The Phase 5.1 evals need only a browser (see `BROWSER_EXE`).

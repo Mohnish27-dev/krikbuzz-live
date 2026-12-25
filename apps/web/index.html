@@ -3,7 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#151733" />
+    <meta name="theme-color" content="#151733" data-light="#151733" data-dark="#0b0c14" />
+    <script>
+      // Runs before first paint, so a dark-theme reader never sees a white flash.
+      // useTheme.js keeps the theme up to date after this.
+      (function () {
+        var theme;
+        try {
+          theme = localStorage.getItem('krik-theme');
+        } catch {
+          // Blocked storage: follow the system.
+        }
+        if (theme !== 'light' && theme !== 'dark') {
+          theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        meta.content = meta.dataset[theme];
+      })();
+    </script>
     <meta
       name="description"
       content="Follow Krikbuzz Live cricket scores, ball-by-ball updates, partnerships and full innings scorecards."

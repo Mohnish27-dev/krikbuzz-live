@@ -2,6 +2,7 @@ import { Target, LockKeyhole, Check } from 'lucide-react';
 import { BUCKETS } from '../../api/src/predictions.js';
 import { RocketBall } from './Art';
 import { bucketLabel, resultLabel } from './useFan';
+import { Panel } from './ui';
 
 // Why nothing can be locked while the score is not live.
 const offline = {
@@ -81,12 +82,8 @@ export function Predict({ play, details, expired, signIn }) {
   const { signedIn, open, locked, sending, selected, problem } = play;
   const fixed = !open || !!locked || sending;
   return (
-    <section className="panel prediction pad">
+    <Panel className="prediction pad" title="Predict the over" icon={Target}>
       <RocketBall />
-      <h2>
-        <Target />
-        Predict the over
-      </h2>
       <p className="eyebrow">{eyebrow(play)}</p>
       <h3>How many runs will they score?</h3>
       <div className="choices">
@@ -107,6 +104,6 @@ export function Predict({ play, details, expired, signIn }) {
       {expired && !signedIn && <p role="alert">Your session expired. Sign in again.</p>}
       <small>10 pts exact, 3 pts adjacent</small>
       {details && <History play={play} />}
-    </section>
+    </Panel>
   );
 }

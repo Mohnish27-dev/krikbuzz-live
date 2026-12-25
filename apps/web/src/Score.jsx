@@ -10,6 +10,7 @@ import {
   Table2,
 } from 'lucide-react';
 import { Crest, Jersey } from './Art';
+import { AiMark, Panel } from './ui';
 import { short, rate, resultText, token, groupedOvers } from './cricket';
 
 // True when the value changed on the connection already on screen. A catch-up after a
@@ -101,11 +102,11 @@ export function Hero({ card: c, match, status, joined, retry }) {
           </div>
           <div className="group">
             <span className="updated">
-              <Signal size={16} />
+              <Signal />
               <span>Updated</span> {new Date(match.updatedAt).toLocaleTimeString('en-GB')}
             </span>
             <button className="icon" onClick={share} aria-label="Share match">
-              <Share2 size={17} />
+              <Share2 />
             </button>
           </div>
           {notice && (
@@ -196,7 +197,7 @@ export function Hero({ card: c, match, status, joined, retry }) {
             ? 'Live feed unavailable · Local simulation'
             : 'Connection lost · Retrying'}
           <button onClick={retry}>
-            <RefreshCw size={13} /> Retry
+            <RefreshCw /> Retry
           </button>
         </div>
       )}
@@ -308,26 +309,25 @@ function Players({ c, full }) {
 
 export function Crease({ card, open }) {
   return (
-    <section className="panel">
-      <div className="row heading">
-        <h2>
-          <Activity />
-          At the crease
-        </h2>
+    <Panel
+      title="At the crease"
+      icon={Activity}
+      action={
         <button className="link" onClick={open}>
           Full scorecard <ArrowRight />
         </button>
-      </div>
+      }
+    >
       <Players c={card} />
       <div className="partnership">
-        <Handshake size={19} />
+        <Handshake />
         Partnership{' '}
         <b>
           {card.partnership.runs} {card.partnership.runs === 1 ? 'run' : 'runs'}
         </b>{' '}
         ({card.partnership.balls} {card.partnership.balls === 1 ? 'ball' : 'balls'})
       </div>
-    </section>
+    </Panel>
   );
 }
 
@@ -335,12 +335,11 @@ export function Scorecard({ card, heading }) {
   const [first, select] = useState(false);
   const c = (first && card.previousInnings) || card;
   return (
-    <section className="panel">
-      <div className="heading row">
-        <h2 ref={heading} tabIndex={-1}>
-          <Table2 />
-          Scorecard
-        </h2>
+    <Panel
+      title="Scorecard"
+      icon={Table2}
+      headingRef={heading}
+      action={
         <div className="switch">
           {[card.previousInnings, card].filter(Boolean).map((i) => (
             <button key={i.innings} aria-pressed={i === c} onClick={() => select(i !== card)}>
@@ -348,7 +347,8 @@ export function Scorecard({ card, heading }) {
             </button>
           ))}
         </div>
-      </div>
+      }
+    >
       <Players c={c} full />
       <div className="pad">
         <h3>Fall of wickets</h3>
@@ -363,7 +363,7 @@ export function Scorecard({ card, heading }) {
         ))}
         {!c.wickets && <p className="muted">No wickets yet</p>}
       </div>
-    </section>
+    </Panel>
   );
 }
 
@@ -384,12 +384,12 @@ export function Feed({ balls, card, lines }) {
     .reverse()
     .filter((b) => filter === 'All' || (filter === 'Wickets' ? b.wicket : b.batterRuns >= 4));
   return (
-    <section className="panel feed" id="feed">
-      <div className="heading row">
-        <h2>
-          <Radio />
-          Ball by ball
-        </h2>
+    <Panel
+      className="feed"
+      id="feed"
+      title="Ball by ball"
+      icon={Radio}
+      action={
         <select
           aria-label="Filter deliveries"
           value={filter}
@@ -401,7 +401,8 @@ export function Feed({ balls, card, lines }) {
             </option>
           ))}
         </select>
-      </div>
+      }
+    >
       {all.slice(0, limit).map((b, i) => (
         <Fragment key={b.seq}>
           {b.over !== all[i - 1]?.over && (
@@ -423,10 +424,7 @@ export function Feed({ balls, card, lines }) {
               <b>{describe(b)}</b>
               {lines.has(b.seq) && (
                 <p className="commentary">
-                  <span className="ai" role="img" aria-label="AI commentary">
-                    AI
-                  </span>{' '}
-                  {lines.get(b.seq)}
+                  <AiMark label="AI commentary" /> {lines.get(b.seq)}
                 </p>
               )}
             </div>
@@ -439,6 +437,6 @@ export function Feed({ balls, card, lines }) {
           Show more deliveries
         </button>
       )}
-    </section>
+    </Panel>
   );
 }

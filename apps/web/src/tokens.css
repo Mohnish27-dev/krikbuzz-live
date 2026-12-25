@@ -1,0 +1,214 @@
+/*
+ * Every design decision, as CSS variables. styles.css only reads them.
+ * The light values are on :root; the dark theme at the end replaces the colours and shadows.
+ */
+:root {
+  color-scheme: light;
+
+  /* Surfaces, from the page upwards. "inset" sits inside a panel: table heads, messages, fields. */
+  --page: #f5f6fb;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-inset: #f6f7fc;
+
+  /* Text */
+  --text: #16182d;
+  --text-soft: #525972;
+  --muted: #5d647c;
+  --placeholder: #6c7289;
+
+  /* Borders */
+  --line: #e9eaf2;
+  --line-strong: #dbddea;
+
+  /* Accent: "accent" is for text and icons, "accent-fill" is behind on-accent text. */
+  --accent: #6043e7;
+  --accent-soft: #eae6ff;
+  --accent-fill: #6043e7;
+  --accent-hover: #5132d0;
+  --on-accent: #ffffff;
+  --focus-ring: #8a72f5;
+
+  /* States */
+  --danger: #b41638;
+  --success: #62ecc4;
+  --warning: #ffcc70;
+  --on-warning: #342407;
+  --disabled-fill: #e3e0f5;
+  --on-disabled: #57516f;
+  --backdrop: #11133299;
+
+  /* Deliveries: in the feed, and the coloured ones everywhere */
+  --ball: #eef0f7;
+  --on-ball: #373b52;
+  --ball-four: #1069e0;
+  --ball-six: #8247f5;
+  --ball-out: #d92248;
+  --on-ball-strong: #ffffff;
+
+  /* Prediction card */
+  --prediction-fill: linear-gradient(118deg, #f5f3ff 8%, #edeaff 96%);
+  --prediction-line: #ddd8fc;
+  --choice: #ffffffdb;
+  --choice-line: #d8d3f3;
+  --choice-picked: #e6e1ff;
+
+  /* Score hero: a night stadium in both themes */
+  --hero: #151733;
+  --hero-text: #ffffff;
+  --hero-text-bright: #f3f4ff;
+  --hero-text-soft: #d5d6ef;
+  --hero-text-dim: #c5c8e1;
+  --hero-highlight: #ceff79;
+  --hero-foot: #10122ef5;
+  --hero-bar: #232545;
+  --hero-bar-text: #e1e0ff;
+  --hero-badge: #444177;
+  --hero-live: #d92243;
+  --hero-tint: #ffffff15;
+  --hero-tint-strong: #ffffff2c;
+  --hero-ball: #ffffff19;
+  --hero-rule: #ffffff21;
+  --hero-rule-strong: #ffffff33;
+  --hero-dash: #ffffff48;
+  --hero-vs: #ffffff0d;
+  --hero-text-shadow: #080932;
+  --hero-crest-shadow: #080a2a66;
+  /* Drawn over stadium.svg so that the text above it stays readable. */
+  --hero-shade:
+    radial-gradient(ellipse 41% 26% at 50% 86%, #151738ed, #15173800),
+    linear-gradient(180deg, #0d102e66, transparent 35%, #0e103400 59%, #0f1230bb 100%);
+  --hero-shade-narrow: linear-gradient(#10133111 35%, #101331bb 76%, #101331ee);
+
+  /* Type: one family, sizes from smallest to largest, then the big score numbers */
+  --font-family: 'DM Sans Variable', sans-serif;
+  --font-3xs: 9px;
+  --font-2xs: 10px;
+  --font-xs: 11px;
+  --font-sm: 12px;
+  --font-md: 13px;
+  --font-base: 14px;
+  --font-lg: 15px;
+  --font-xl: 16px;
+  --font-2xl: 17px;
+  --font-3xl: 18px;
+  --font-4xl: 19px;
+  --font-5xl: 20px;
+  --font-6xl: 23px;
+  --font-brand: 25px;
+  --font-brand-wide: 29px;
+  --font-score: 36px;
+  --font-score-mid: 43px;
+  --font-score-batting: 44px;
+  --font-score-wide: 54px;
+
+  /* Weights */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-book: 550;
+  --weight-semibold: 600;
+  --weight-label: 650;
+  --weight-bold: 700;
+  --weight-heading: 750;
+  --weight-heavy: 800;
+  --weight-score: 850;
+  --weight-black: 900;
+  --weight-logo: 1000;
+
+  /* Spacing, on a 4 px base */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-9: 36px;
+  /* Between panels, and inside them. Both grow with the screen (see Responsive). */
+  --gap: var(--space-4);
+  --pad: var(--space-4);
+
+  /* Corners */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
+  --radius-xl: 17px;
+  --radius-2xl: 20px;
+  --radius-pill: 24px;
+  --radius-round: 50%;
+
+  /* Shadows */
+  --shadow-panel: 0 2px 6px #19103e04;
+  --shadow-hero: 0 6px 15px #19124b12;
+  --shadow-nav: 0 -3px 24px #12152d0c;
+
+  /* Icons, and the smallest comfortable touch target */
+  --icon-sm: 16px;
+  --icon-md: 20px;
+  --icon-lg: 24px;
+  --target: 40px;
+
+  /* Motion */
+  --time-hover: 0.18s;
+  --time-enter: 0.2s;
+  --time-slide: 0.25s;
+  --time-pop-ball: 0.32s;
+  --time-pop-score: 0.38s;
+  --time-spin: 0.9s;
+  --time-highlight: 1.45s;
+  --time-pulse: 2s;
+  --time-float: 5s;
+  --ease: ease;
+  --ease-out: ease-out;
+  --ease-loop: ease-in-out;
+
+  /* Layers */
+  --z-behind: -1;
+  --z-highlight: 1;
+  --z-notice: 2;
+  --z-nav: 10;
+}
+
+/* Dark theme: colours and shadows only. Sizes and spacing stay the same. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --page: #0b0c14;
+  --surface: #171927;
+  --surface-raised: #1f2234;
+  --surface-inset: #222538;
+
+  --text: #eceefb;
+  --text-soft: #c3c8de;
+  --muted: #a3a9c4;
+  --placeholder: #989eba;
+
+  --line: #2a2d42;
+  --line-strong: #3b3f59;
+
+  --accent: #ab9bff;
+  --accent-soft: #2d2853;
+  --accent-fill: #6a4df0;
+  --accent-hover: #5a3ddd;
+  --focus-ring: #ab9bff;
+
+  --danger: #ff8fa1;
+  --disabled-fill: #2e2c47;
+  --on-disabled: #bbb7d6;
+  --backdrop: #04050bcc;
+
+  --ball: #2a2e45;
+  --on-ball: #e4e6f7;
+
+  --prediction-fill: linear-gradient(118deg, #1d1b33 8%, #262046 96%);
+  --prediction-line: #3a3362;
+  --choice: #ffffff0a;
+  --choice-line: #463e73;
+  --choice-picked: #362d6b;
+
+  --shadow-panel: 0 2px 6px #00000040;
+  --shadow-hero: 0 6px 18px #00000066;
+  --shadow-nav: 0 -3px 24px #00000066;
+}

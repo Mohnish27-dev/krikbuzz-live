@@ -10,6 +10,8 @@ import {
   X,
   LoaderCircle,
   Sparkles,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { Brand } from './Art';
 import { Hero, Crease, Scorecard, Feed } from './Score';
@@ -22,6 +24,7 @@ import { request, useMatch } from './useMatch';
 import { useFan } from './useFan';
 import { useCommentary } from './useCommentary';
 import { useSummaries } from './useSummaries';
+import { useTheme } from './useTheme';
 import { cardFor, short } from './cricket';
 import '@fontsource-variable/dm-sans';
 import './styles.css';
@@ -121,6 +124,20 @@ function Account({ account, save, close }) {
   );
 }
 
+function ThemeButton() {
+  const [theme, toggle] = useTheme();
+  const dark = theme === 'dark';
+  return (
+    <button
+      className="theme"
+      onClick={toggle}
+      aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
+    >
+      {dark ? <Sun /> : <Moon />}
+    </button>
+  );
+}
+
 function Centre({ id, live, tab, navigate, account, expired, expire, signIn }) {
   const { state, status, retry, joined, pushed, subscribe } = live;
   const card = cardFor(state);
@@ -156,11 +173,11 @@ function Centre({ id, live, tab, navigate, account, expired, expire, signIn }) {
       {tab === 0 && (
         <div className="jump">
           <button onClick={() => document.getElementById('feed').scrollIntoView()}>
-            <Radio size={16} />
+            <Radio />
             Ball by ball
           </button>
           <button onClick={() => document.getElementById('ask').scrollIntoView()}>
-            <Sparkles size={16} />
+            <Sparkles />
             Ask the match
           </button>
         </div>
@@ -256,10 +273,13 @@ function App() {
               </button>
             ))}
           </nav>
-          <button className="login" onClick={() => open(true)}>
-            <UserRound size={17} />
-            <span>{account?.name || 'Sign in'}</span>
-          </button>
+          <div className="group">
+            <ThemeButton />
+            <button className="login" onClick={() => open(true)}>
+              <UserRound />
+              <span>{account?.name || 'Sign in'}</span>
+            </button>
+          </div>
         </div>
       </header>
       <main className="shell">

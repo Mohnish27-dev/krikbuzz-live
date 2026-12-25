@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { Trophy } from 'lucide-react';
+import { Panel, TryAgain } from './ui';
 
 const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
@@ -52,31 +53,11 @@ function Current({ board, me, userId }) {
   );
 }
 
-// The board replaces this button, and focus would fall to the page with it.
-function TryAgain({ retry, heading }) {
-  const button = useRef(null);
-  useLayoutEffect(() => {
-    const element = button.current;
-    return () => {
-      if (document.activeElement === element) heading.current?.focus();
-    };
-  }, [heading]);
-  return (
-    <button ref={button} className="link" onClick={retry}>
-      Try again
-    </button>
-  );
-}
-
 export function Board({ play, userId }) {
   const { board, me, boardFailed, status } = play;
   const heading = useRef(null);
   return (
-    <section className="panel pad leaderboard">
-      <h2 ref={heading} tabIndex={-1}>
-        <Trophy />
-        Leaderboard
-      </h2>
+    <Panel className="pad leaderboard" title="Leaderboard" icon={Trophy} headingRef={heading}>
       {board ? (
         <Current board={board} me={me} userId={userId} />
       ) : status === 'Preview' ? (
@@ -89,6 +70,6 @@ export function Board({ play, userId }) {
       ) : (
         <p role="status">Loading the leaderboard…</p>
       )}
-    </section>
+    </Panel>
   );
 }

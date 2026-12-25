@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Sparkles, ArrowUp, ChevronRight } from 'lucide-react';
 import { request } from './useMatch';
+import { Panel } from './ui';
 
 // The server may wait 9 s for the AI, which is more than the usual request waits.
 const ASK_MS = 12_000;
@@ -87,7 +88,7 @@ function Questions({ id }) {
           onClick={() => ask(question)}
         >
           {question}
-          <ChevronRight size={15} />
+          <ChevronRight />
         </button>
       ))}
     </>
@@ -96,16 +97,12 @@ function Questions({ id }) {
 
 export function Ask({ status, ...match }) {
   return (
-    <section className="panel pad ask" id="ask">
-      <h2>
-        <Sparkles />
-        Ask the match
-      </h2>
+    <Panel className="pad ask" id="ask" title="Ask the match" icon={Sparkles}>
       {status === 'Preview' ? (
         <p>Ask the match needs the live match. It is off in this simulated preview.</p>
       ) : (
         <Questions {...match} />
       )}
-    </section>
+    </Panel>
   );
 }

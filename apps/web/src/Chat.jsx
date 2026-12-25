@@ -1,6 +1,7 @@
 import { useState, useLayoutEffect, useRef } from 'react';
 import { MessagesSquare, Send } from 'lucide-react';
 import { useChat } from './useChat';
+import { Panel, TryAgain } from './ui';
 
 // When what has focus goes away, focus moves to the heading instead of falling to the page.
 function useKeepFocus(heading) {
@@ -12,15 +13,6 @@ function useKeepFocus(heading) {
     };
   }, [heading]);
   return ref;
-}
-
-function TryAgain({ retry, heading }) {
-  const button = useKeepFocus(heading);
-  return (
-    <button ref={button} className="link" onClick={retry}>
-      Try again
-    </button>
-  );
 }
 
 // A session that runs out takes the form away, perhaps with the cursor in it.
@@ -126,16 +118,12 @@ function Room({ account, signIn, heading, ...feed }) {
 export function Chat({ status, ...room }) {
   const heading = useRef(null);
   return (
-    <section className="panel pad chat">
-      <h2 ref={heading} tabIndex={-1}>
-        <MessagesSquare />
-        Fan chat
-      </h2>
+    <Panel className="pad chat" title="Fan chat" icon={MessagesSquare} headingRef={heading}>
       {status === 'Preview' ? (
         <p>Chat is off in this simulated preview.</p>
       ) : (
         <Room heading={heading} {...room} />
       )}
-    </section>
+    </Panel>
   );
 }

@@ -160,3 +160,27 @@ Supported: highest run scorer, most wickets, sixes hit, required run rate, runs 
 - [x] Generate exactly three highlights
 - [x] Validate factual information
 - [x] Display innings summary
+
+# Day 5 roadmap
+
+Premium frontend, product quality and bonus features. Targets M7 and the bonus. Done when the application is usable from signup through every mandatory feature on desktop and mobile.
+
+## Owner's decisions (2026-12-25)
+
+The owner asked for all four phases in one run, with the recommended choice wherever a decision came up. Each phase still gets its own commit. Choices made under that rule:
+
+- The landing page is `/`. A match keeps its address, `/?match=demo`, and each screen adds `&screen=<name>`. No router dependency.
+- Signing in stays a dialog, so a fan never leaves the live score.
+- The phone keeps five bottom tabs. Commentary, Ask the match and Admin are in a second row.
+- No new dependency: the service worker and Web Push are written by hand.
+
+## Phase 5.1: Design system
+
+- [x] Colour palette
+- [x] Typography
+- [x] Spacing system
+- [x] Reusable components
+- [x] Responsive layouts
+- [x] Consistent icons
+- [x] Dark theme
+- [x] Animation system
