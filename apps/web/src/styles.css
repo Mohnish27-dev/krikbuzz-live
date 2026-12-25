@@ -616,6 +616,52 @@ dialog input {
   font-size: var(--font-xl);
 }
 
+/* Wicket alerts: the bell beside the second row, and the panel in the account dialog */
+.secondRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-bottom: var(--gap);
+}
+.secondRow .moreScreens {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.alertsEntry {
+  flex-shrink: 0;
+  width: var(--target);
+  height: var(--target);
+  border-radius: var(--radius-round);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--accent);
+}
+.alerts {
+  margin-top: var(--space-5);
+}
+.alerts h2 {
+  margin-top: 0;
+}
+.alerts select {
+  width: 100%;
+  min-height: var(--target);
+  margin-top: var(--space-1);
+  font-size: var(--font-xl);
+  color: var(--text);
+}
+.alerts .primary,
+.alerts .secondary,
+.alerts .link {
+  width: 100%;
+  min-height: var(--target);
+}
+@media (hover: hover) {
+  .alertsEntry:hover {
+    background: var(--accent-soft);
+  }
+}
+
 /* ---------- Screens: score hero ---------- */
 
 .hero {
@@ -1916,6 +1962,55 @@ dialog form .link {
   }
 }
 
+/* ---------- Offline: the saved score ---------- */
+
+.savedNote {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-top: var(--space-2);
+  color: var(--hero-text-bright);
+  font-size: var(--font-sm);
+}
+.savedNote span {
+  color: var(--hero-text-soft);
+}
+
+/* ---------- Voice: the microphone and spoken answers ---------- */
+
+.entry .mic {
+  background: var(--surface-inset);
+  color: var(--accent);
+}
+.entry .mic[aria-pressed='true'] {
+  background: var(--danger);
+  color: var(--surface);
+}
+.voice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-bottom: var(--space-3);
+  font-size: var(--font-sm);
+}
+.voice p {
+  margin-bottom: var(--space-2);
+}
+.voice .listening {
+  font-weight: var(--weight-bold);
+}
+.voice .listening:empty {
+  margin: 0;
+}
+.voice .link {
+  min-height: var(--target);
+}
+.voice [aria-pressed='true'] {
+  font-weight: var(--weight-bold);
+  text-decoration: underline;
+}
+
 /* ---------- Hover, only for pointers that can hover ---------- */
 
 @media (hover: hover) {
@@ -1938,7 +2033,7 @@ dialog form .link {
     color: var(--accent);
   }
   .primary:enabled:not([aria-disabled='true']):hover,
-  .entry button:not([aria-disabled='true']):hover {
+  .entry button:not([aria-disabled='true'], .mic):hover {
     background: var(--accent-hover);
   }
   .icon:hover {

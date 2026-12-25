@@ -105,7 +105,11 @@ async function setup(t, { seed, routes = [], viewport, live = true } = {}) {
   seed?.({ bowl, commentary });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const context = await browser.newContext({ viewport: viewport ?? { width: 390, height: 844 } });
+  const context = await browser.newContext({
+    viewport: viewport ?? { width: 390, height: 844 },
+    // Routes are faked here, which a service worker would answer around.
+    serviceWorkers: 'block',
+  });
   t.after(async () => {
     await context.close();
     await hub.close();

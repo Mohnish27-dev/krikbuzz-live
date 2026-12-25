@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useContext, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Activity,
@@ -14,6 +14,8 @@ import { Crest, Jersey } from './Art';
 import { useOnline } from './Connection';
 import { Celebration } from './Moments';
 import { AiMark, Panel } from './ui';
+import { lastUpdated } from './savedMatch';
+import { SavedScore } from './useMatch';
 import { short, rate, resultText, token, groupedOvers } from './cricket';
 
 // True when the value changed on the connection already on screen. A catch-up after a
@@ -95,6 +97,17 @@ function Short({ text, name }) {
       <abbr aria-hidden="true">{text}</abbr>
       <span className="sr-only">{name}</span>
     </>
+  );
+}
+
+// Says that the score on screen is an old one, and how old.
+export function SavedNote({ match }) {
+  if (!useContext(SavedScore)) return null;
+  return (
+    <p className="savedNote">
+      <b>{lastUpdated(match.updatedAt)}</b>
+      <span>Saved score. Chat and questions need a connection.</span>
+    </p>
   );
 }
 
@@ -183,6 +196,7 @@ export function RetryBar({ status, retry }) {
 export function Hero({ card: c, match, status, joined, retry, slim, moments }) {
   const fresh = useFresh(c.runs + '-' + c.wickets, joined, status);
   const [notice, setNotice] = useState('');
+  const saved = useContext(SavedScore);
   const { moment, added } = moments;
   async function share() {
     try {
@@ -210,10 +224,13 @@ export function Hero({ card: c, match, status, joined, retry, slim, moments }) {
             <span>{chasing ? '2nd' : '1st'} innings</span>
           </div>
           <div className="group">
-            <span className="updated">
-              <Signal />
-              <span>Updated</span> {new Date(match.updatedAt).toLocaleTimeString('en-GB')}
-            </span>
+            {/* A saved score says when in a line of its own, which every screen size shows. */}
+            {!saved && (
+              <span className="updated">
+                <Signal />
+                <span>Updated</span> {new Date(match.updatedAt).toLocaleTimeString('en-GB')}
+              </span>
+            )}
             <button className="icon" onClick={share} aria-label="Share match">
               <Share2 />
             </button>
@@ -224,6 +241,7 @@ export function Hero({ card: c, match, status, joined, retry, slim, moments }) {
             </span>
           )}
         </div>
+        <SavedNote match={match} />
         <div className="teams">
           <Team
             name={c.battingTeam}

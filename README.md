@@ -439,3 +439,57 @@ The page reacts to the match and always says what state it is in.
 - With "reduce motion" on in the system, everything is still said but nothing moves.
 
 Try it: open the match, then switch the browser's developer tools to "Offline" and back. The Phase 5.3 evals need a browser and no database.
+
+## Phase 5.4 bonus features
+
+Three extras: the scorecard without a connection, questions by voice and wicket notifications. No package was added for any of them.
+
+### Offline scorecard
+
+The site can be installed as an app. Without a connection it opens with the last score this browser saw, the full scorecard and the ball feed, and says when it was last updated.
+
+| File                          | What it does                                                                                             |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `public/manifest.webmanifest` | Name, colours and icons, so that a phone can add the site to its Home Screen                             |
+| `src/sw.js`                   | The service worker. It keeps the built files and answers a page load with them when the network fails    |
+| `vite.config.js`              | Writes `dist/sw.js` with the list of built files and a version made from their content                   |
+| `src/savedMatch.js`           | Keeps the last score of up to three matches in `localStorage` and ignores anything damaged when it reads |
+
+- `/api` and `/ws` are never cached. An old score is only ever shown as "Saved score", never as live.
+- The saved score is not used to resume the feed. When the server answers, the match is loaded afresh.
+- A new deployment has a new version, so fans get it on their next load. The worker keeps a page only together with the files it names; if a deployment lands halfway, it keeps the old version and tries again on the next load.
+- If a screen cannot be drawn, the saved scores are forgotten, so that a reload starts clean.
+- `npm run dev:web` has no service worker. Try it with `npm run build` and `npm run dev:api` on http://localhost:3000: open the match, stop the API and reload.
+
+### Ask by voice
+
+The microphone button in "Ask the match" turns speech into text and asks it like a typed question. Asking by voice switches "Read answers aloud" on; the button shows that and switches it off.
+
+- `useVoice.js` uses the browser's own speech recognition and voice. Chrome, Edge and Safari have recognition; in other browsers the button is absent and the page says so. Typing always works.
+- Words the browser is unsure of are never asked. They stay in the box to be checked, and speaking again replaces them.
+- The browser may send the audio to its maker's speech service. This site never receives, records or stores it.
+
+### Wicket notifications
+
+A signed-in fan opens the bell on the Live screen, turns alerts on and chooses whose wickets and how often. A wicket then arrives as a notification, also when the page is closed.
+
+1. The simulator stores a wicket. After the commit it calls `push.wicketFell`, which returns at once, so the live feed never waits.
+2. One SQL statement chooses who is told and marks the time, so two quick wickets cannot both pass a "one per 5 minutes" limit.
+3. `webpush.js` encrypts the message for each browser (RFC 8291) and signs the request with the site's key (RFC 8292), using only `node:crypto`.
+4. The browser maker's push service delivers it, and `public/sw-push.js` shows it.
+
+Set it up once for each site:
+
+1. Run `npm run push:keys` and put the two keys in `.env`. On the VM run `git pull` first, because the command is new, or make the keys on a laptop and copy them.
+2. Set `VAPID_SUBJECT` in `.env`, so that the push services can reach you: `mailto:you@example.com` without a space, or the site's `https://` address.
+3. Run the migrations (`010_push.sql`) and restart. On the VM that is the redeploy command above. The log says "Wicket push is on".
+
+Set all three or none. With a wrong value the redeploy command stops with a message that names it, and the site stays down until you correct it and run the command again.
+
+Without the keys the site works as before and the panel says that alerts are not available. Keep the keys: a new pair ends every subscription. Notifications need HTTPS or `localhost`, and an iPhone needs the site on its Home Screen first.
+
+- The server only calls the push services of Google, Mozilla, Microsoft and Apple, whatever address a client sends.
+- A fan has at most ten browsers subscribed. Signing out removes this one, whoever turned it on: a browser has a single subscription, shared by its tabs.
+- A push that fails is not retried, because an old wicket is no news. An address the service reports as gone is deleted.
+
+`apps/api/evals/day-5.eval.js` walks the whole site from signup through every feature, on a phone and on a desktop.

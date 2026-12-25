@@ -1,3 +1,5 @@
+import { keysMatch } from './webpush.js';
+
 function parsePort(raw, fallback = 3000) {
   if (raw === undefined || raw === '') return fallback;
   if (!/^\d+$/.test(String(raw))) {
@@ -112,6 +114,35 @@ function parseBaseUrl(name, raw) {
   return parsed.href.replace(/\/+$/, '');
 }
 
+// A plain address at a public host name. Push services refuse angle brackets and localhost.
+const PUBLIC_HOST = String.raw`(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]+`;
+const VAPID_SUBJECT_PATTERN = new RegExp(
+  String.raw`^(?:mailto:[a-z0-9._%+-]+@${PUBLIC_HOST}|https://${PUBLIC_HOST}(?:/[^\s<>,]*)?)$`,
+  'i',
+);
+
+// Wicket notifications need all three or none. The private key is a secret, so no message
+// may include a value.
+function parsePush(env) {
+  const publicKey = env.VAPID_PUBLIC_KEY?.trim() || null;
+  const privateKey = env.VAPID_PRIVATE_KEY?.trim() || null;
+  const subject = env.VAPID_SUBJECT?.trim() || null;
+  const given = [publicKey, privateKey, subject].filter(Boolean).length;
+  if (given === 0) return null;
+  if (given !== 3) {
+    throw new Error('VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT must be set together');
+  }
+  if (!keysMatch(publicKey, privateKey)) {
+    throw new Error(
+      'Invalid VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY: make a pair with `npm run push:keys`',
+    );
+  }
+  if (!VAPID_SUBJECT_PATTERN.test(subject)) {
+    throw new Error('Invalid VAPID_SUBJECT: must be a mailto: address or an https:// URL');
+  }
+  return { publicKey, privateKey, subject };
+}
+
 function parseAi(env, hasDatabase) {
   const geminiKey = parseApiKey('GEMINI_API_KEY', env.GEMINI_API_KEY);
   const geminiModel = parseModel('GEMINI_MODEL', env.GEMINI_MODEL, 'gemini-3.1-flash-lite');
@@ -192,6 +223,7 @@ export function validateEnv(env = process.env) {
     simulatorIntervalMs,
     corsOrigins,
     ai: parseAi(env, Boolean(databaseUrl)),
+    push: parsePush(env),
     jwtSecret: rawJwtSecret,
     jwtExpiresInSeconds,
     adminSeed:

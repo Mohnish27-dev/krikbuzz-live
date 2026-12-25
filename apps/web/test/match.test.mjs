@@ -82,7 +82,11 @@ test('live centre, account and reconnect through the API and WebSocket hub', asy
   bowl(4);
   const browser = await chromium.launch({ executablePath: process.env.BROWSER_EXE });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    // Routes are faked here, which a service worker would answer around.
+    serviceWorkers: 'block',
+  });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.setDefaultTimeout(7000);
@@ -135,6 +139,8 @@ test('live centre, account and reconnect through the API and WebSocket hub', asy
   await visible('.meta:has-text("Match 2")');
   await score('0/0');
   await visible('.previous:has-text("RCB won")');
+  // The preview is for a fan with no saved score: the live visit above has just saved one.
+  await page.addInitScript(() => globalThis.localStorage.removeItem('krik-saved'));
   await page.route('**/api/matches/demo', (route) =>
     route.fulfill({ status: 503, json: { error: 'test' } }),
   );

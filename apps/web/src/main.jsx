@@ -9,7 +9,7 @@ import { Landing } from './Landing';
 import { Announcer } from './Moments';
 import { ErrorBoundary, Skeleton } from './ui';
 import { useAccount } from './useAccount';
-import { useMatch } from './useMatch';
+import { SavedScore, useMatch } from './useMatch';
 import { useRoute } from './useRoute';
 import { useTheme } from './useTheme';
 import '@fontsource-variable/dm-sans';
@@ -104,11 +104,11 @@ function Page({ id, screen, ...props }) {
   // match that is live settles it, and so might one that is still connecting.
   const online = useOnline() || ['Live', 'Connecting'].includes(live.status);
   return (
-    <>
+    <SavedScore.Provider value={live.saved}>
       <Connection live={live} online={online} />
       <Announcer live={live} online={online} screen={screen} />
       <Screen id={id} live={live} screen={screen} {...props} />
-    </>
+    </SavedScore.Provider>
   );
 }
 
@@ -150,7 +150,8 @@ function App() {
   const id = route.match ?? DEMO;
   const { account, expired, save, expire } = useAccount();
   const [modal, setModal] = useState(null);
-  const signIn = (reason) => setModal({ reason });
+  // `stay` keeps the dialog open after signing in, for what the fan came to do in it.
+  const signIn = (reason, stay = false) => setModal({ reason, stay });
   // A screen of the match on view, or of the match named.
   const go = (screen, match = id) => route.go(match, screen);
   useFocusHeading([route.match, route.screen, account?.id].join(' '));
@@ -191,9 +192,15 @@ function App() {
           account={account}
           reason={modal.reason}
           close={() => setModal(null)}
+          matchId={id}
+          // Closed, so that the notice about the session is in view and announced.
+          expire={() => {
+            expire();
+            setModal(null);
+          }}
           save={(user, token) => {
             save(user, token);
-            setModal(null);
+            setModal(user && modal.stay ? {} : null);
           }}
         />
       )}
@@ -202,3 +209,10 @@ function App() {
 }
 
 createRoot(document.getElementById('root')).render(<App />);
+
+// Only the built page has a worker. Without one the page works as before, so a failure is silent.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}

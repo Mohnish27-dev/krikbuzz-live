@@ -35,4 +35,8 @@ export default [
       'no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
     },
   },
+  {
+    files: ['apps/web/src/sw.js'],
+    languageOptions: { globals: { ...globals.serviceworker } },
+  },
 ];

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { ChevronRight, MessagesSquare, Play, Sparkles, Target, Trophy } from 'lucide-react';
 import { Skeleton } from './ui';
-import { Equation, LastSix, RetryBar, StatusBadge, Team } from './Score';
+import { Equation, LastSix, RetryBar, SavedNote, StatusBadge, Team } from './Score';
 import { cardFor } from './cricket';
 
 const FEATURES = [
@@ -32,6 +32,7 @@ function Preview({ live }) {
           <b>·</b>
           {state.match.oversPerInnings} overs
         </div>
+        <SavedNote match={state.match} />
         <div className="teams">
           <Team name={card.battingTeam} score={card} batting />
           <Team name={card.bowlingTeam} score={card.previousInnings} />

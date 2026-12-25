@@ -1,5 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { createContext, useState, useEffect, useRef, useCallback } from 'react';
 import { advance, preview, sampleBall } from './cricket.js';
+import { createSaver, loadMatch } from './savedMatch.js';
+
+// True while the score on screen is the one kept from an earlier visit.
+export const SavedScore = createContext(false);
 
 // An error that carries a status is the server's answer; one without never got through.
 export async function request(path, options = {}) {
@@ -34,6 +38,7 @@ export function useMatch(id) {
   const [joined, setJoined] = useState(0);
   const [pushed, setPushed] = useState(null);
   const [missing, setMissing] = useState(false);
+  const [saved, setSaved] = useState(false);
   // Set on each return after the viewer was told of a loss: how many balls had passed.
   const [back, setBack] = useState(null);
   const retryNow = useRef(null);
@@ -62,8 +67,23 @@ export function useMatch(id) {
       heardAt = 0,
       failures = 0,
       refresh = false,
-      lostAt = null;
+      lostAt = null,
+      showingSaved = false;
     const path = 'matches/' + encodeURIComponent(id);
+    const saver = createSaver(id);
+    // The score of an earlier visit, shown instead of the preview. It is not put in `current`,
+    // so the server's answer replaces it with a fresh load.
+    function showSaved() {
+      const stored = loadMatch(id);
+      if (!stored) return false;
+      setState(stored);
+      setSaved(true);
+      return true;
+    }
+    function paint() {
+      setState(current);
+      saver.keep(current);
+    }
     // With the match from before the ball too: the ball may have ended the innings.
     function deliver(ball, before, { match: after, recentResults }) {
       const delivery = { ball, before, after, result: recentResults[0] };
@@ -71,12 +91,14 @@ export function useMatch(id) {
     }
     function reconnect() {
       if (!active) return;
-      setStatus(current ? 'Reconnecting' : 'Preview');
+      // Only before anything is on screen: the preview is never replaced by an old score.
+      if (!current && !simulation) showingSaved ||= showSaved();
+      setStatus(current || showingSaved ? 'Reconnecting' : 'Preview');
       if (current) {
         lostAt ??= current.match.lastSeq;
         setBack(null);
       }
-      if (!current && !simulation) {
+      if (!current && !showingSaved && !simulation) {
         let sample = preview();
         setState(sample);
         simulation = setInterval(() => {
@@ -136,7 +158,9 @@ export function useMatch(id) {
             ),
             recentResults: match.lastResult ? [match.lastResult] : [],
           };
-          setState(current);
+          showingSaved = false;
+          setSaved(false);
+          paint();
           setStatus('Connecting');
         }
         const url = new URL('/ws', location.href);
@@ -179,7 +203,7 @@ export function useMatch(id) {
               }
               live = true;
               failures = 0;
-              setState(current);
+              paint();
               setStatus('Live');
             }
             watch(live ? LIVE_MS : patience);
@@ -209,6 +233,7 @@ export function useMatch(id) {
     }
     function show() {
       if (document.visibilityState === 'visible') wake();
+      else saver.flush();
     }
     // The Retry button keeps the score on screen, and joins an attempt already in flight.
     retryNow.current = () => {
@@ -220,7 +245,10 @@ export function useMatch(id) {
     window.addEventListener('offline', offline);
     window.addEventListener('online', wake);
     document.addEventListener('visibilitychange', show);
+    window.addEventListener('pagehide', saver.flush);
     return () => {
+      saver.flush();
+      window.removeEventListener('pagehide', saver.flush);
       active = false;
       clearTimeout(retryTimer);
       hangUp();
@@ -236,6 +264,7 @@ export function useMatch(id) {
     joined,
     pushed,
     missing,
+    saved,
     back,
     subscribe,
     retry: () => retryNow.current(),

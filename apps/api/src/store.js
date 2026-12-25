@@ -75,6 +75,7 @@ export const pacificDay = (instant) => `(${instant} AT TIME ZONE 'America/Los_An
 const PACIFIC_DAY = pacificDay('NOW()');
 
 const BOARD_SIZE = 10;
+const PUSH_PER_USER = 10;
 const CHAT_HISTORY = 50;
 const COMMENTARY_HISTORY = 1000;
 const SUMMARY_HISTORY = 4;
@@ -93,6 +94,41 @@ const takeChatTurnSql = `
 const chatWaitSql = `
   SELECT EXTRACT(EPOCH FROM MIN(t) - (${chatWindowStart})) * 1000 AS ms
   FROM chat_limits, unnest(recent) t WHERE user_id = $1 AND t > ${chatWindowStart}`;
+
+const pushColumns = 'team, every_minutes AS "everyMinutes"';
+// The same browser again updates its row. A new fan or match starts its time limit afresh,
+// and for a new fan the row also counts as new.
+const savePushSql = `
+  INSERT INTO push_subscriptions AS s
+    (endpoint, user_id, match_id, p256dh, auth, team, every_minutes)
+  VALUES ($1, $2, $3, $4, $5, $6, $7)
+  ON CONFLICT (endpoint) DO UPDATE SET
+    user_id = EXCLUDED.user_id, match_id = EXCLUDED.match_id, p256dh = EXCLUDED.p256dh,
+    auth = EXCLUDED.auth, team = EXCLUDED.team, every_minutes = EXCLUDED.every_minutes,
+    last_sent_at = CASE WHEN s.user_id = EXCLUDED.user_id AND s.match_id = EXCLUDED.match_id
+      THEN s.last_sent_at END,
+    created_at = CASE WHEN s.user_id = EXCLUDED.user_id THEN s.created_at ELSE NOW() END
+  RETURNING id, ${pushColumns}`;
+// Keeps the row just saved and the newest others. The outer user_id is checked again after a
+// wait for a row lock, so a row that has just moved to another fan stays.
+const trimPushSql = `
+  DELETE FROM push_subscriptions WHERE user_id = $1 AND id IN (
+    SELECT id FROM push_subscriptions WHERE user_id = $1 AND id <> $2
+    ORDER BY created_at DESC, id DESC OFFSET $3)`;
+// Choosing and marking are one statement, so two wickets cannot both pass the same time
+// limit. It never waits for a row lock, so it cannot deadlock with a save: a row that is
+// being written is left out of this wicket.
+const claimPushSql = `
+  WITH due AS MATERIALIZED (
+    SELECT id FROM push_subscriptions
+    WHERE match_id = $1 AND (team IS NULL OR team = $2)
+      AND (every_minutes = 0 OR last_sent_at IS NULL
+        OR last_sent_at <= NOW() - every_minutes * INTERVAL '1 minute')
+    FOR UPDATE SKIP LOCKED
+  )
+  UPDATE push_subscriptions s SET last_sent_at = NOW()
+  FROM due WHERE s.id = due.id
+  RETURNING s.endpoint, s.p256dh, s.auth`;
 
 // Ties share a rank (1-1-3); name and id only fix the order in which tied fans are listed.
 // Returns the top rows, plus the row of $3 wherever it stands.
@@ -585,6 +621,79 @@ export function createPgStore(pool) {
         [matchId, SUMMARY_HISTORY],
       );
       return rows.map(mapInningsSummary);
+    },
+
+    // Returns the preferences, or null when the account no longer exists.
+    async savePushSubscription({ endpoint, userId, matchId, p256dh, auth, team, everyMinutes }) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        // Saves by one fan take turns, so that two cannot both slip past the limit.
+        const user = await client.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [
+          userId,
+        ]);
+        let preferences = null;
+        if (user.rowCount > 0) {
+          const { rows } = await client.query(savePushSql, [
+            endpoint,
+            userId,
+            matchId,
+            p256dh,
+            auth,
+            team,
+            everyMinutes,
+          ]);
+          const { id, ...saved } = rows[0];
+          await client.query(trimPushSql, [userId, id, PUSH_PER_USER - 1]);
+          preferences = saved;
+        }
+        await client.query('COMMIT');
+        return preferences;
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    // Only the caller's own row is read or removed, whoever knows the endpoint.
+    async getPushPreferences(userId, matchId, endpoint) {
+      const { rows } = await pool.query(
+        `SELECT ${pushColumns} FROM push_subscriptions
+         WHERE user_id = $1 AND match_id = $2 AND endpoint = $3`,
+        [userId, matchId, endpoint],
+      );
+      return rows[0] ?? null;
+    },
+
+    async deletePushSubscription(userId, matchId, endpoint) {
+      const { rowCount } = await pool.query(
+        'DELETE FROM push_subscriptions WHERE user_id = $1 AND match_id = $2 AND endpoint = $3',
+        [userId, matchId, endpoint],
+      );
+      return rowCount > 0;
+    },
+
+    // For an address the push service says no longer exists.
+    async removeGonePushSubscription(endpoint) {
+      await quickQuery('DELETE FROM push_subscriptions WHERE endpoint = $1', [endpoint]);
+    },
+
+    async claimPushRecipients(matchId, team) {
+      const { rows } = await quickQuery(claimPushSql, [matchId, team]);
+      return rows;
+    },
+
+    // The innings as it stood after this ball, even if more have been bowled since.
+    async getInningsScore({ matchId, gameNumber, innings, seq }) {
+      const { rows } = await quickQuery(
+        `SELECT SUM(total_runs)::int AS runs, COUNT(*) FILTER (WHERE wicket)::int AS wickets,
+           COUNT(*) FILTER (WHERE kind = 'legal')::int AS "legalBalls"
+         FROM balls WHERE match_id = $1 AND game_number = $2 AND innings = $3 AND seq <= $4`,
+        [matchId, gameNumber, innings, seq],
+      );
+      return rows[0];
     },
 
     // Adds one attempt. The sums happen in SQL, so attempts at the same time are all counted.

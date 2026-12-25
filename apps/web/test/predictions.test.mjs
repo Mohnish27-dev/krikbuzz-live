@@ -196,7 +196,11 @@ async function setup(t, options = {}) {
   const hub = attachWebSocketHub(server, { store, logger: { error() {} } });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const context = await browser.newContext({ viewport });
+  const context = await browser.newContext({
+    viewport,
+    // Routes are faked here, which a service worker would answer around.
+    serviceWorkers: 'block',
+  });
   t.after(async () => {
     await context.close();
     await hub.close();
@@ -613,6 +617,8 @@ test('nothing can be locked while the score is not live', async (t) => {
 
 test('the simulated preview offers no prediction', async (t) => {
   const { page, see, status, main } = await setup(t, { signedIn: 'Asha' });
+  // The preview is for a fan with no saved score: the live visit above has just saved one.
+  await page.addInitScript(() => window.localStorage.removeItem('krik-saved'));
   await page.route('**/api/matches/demo', (route) => route.fulfill({ status: 503, json: {} }));
   await page.reload();
   await see('.badge.Preview');

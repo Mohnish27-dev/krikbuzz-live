@@ -6,6 +6,7 @@ import { createModerator } from './chat.js';
 import { estimateCostUsd } from './providers.js';
 import { matchScorecard, matchSummary } from './scorecard.js';
 import { SimulatorConflict } from './simulator.js';
+import { PUSH_HOSTS } from './webpush.js';
 import {
   allowAnonymous,
   createAuthMiddleware,
@@ -24,6 +25,8 @@ import {
   validateChatInput,
   validateLoginInput,
   validatePredictionInput,
+  validatePushEndpoint,
+  validatePushInput,
   validateSignupInput,
 } from './http.js';
 
@@ -44,6 +47,9 @@ export function createApp({
   jwtSecret = null,
   jwtExpiresInSeconds = 60 * 60 * 24 * 7,
   corsOrigins = [],
+  pushPublicKey = null,
+  // Only tests pass their own list; it cannot be set from the environment.
+  pushHosts = PUSH_HOSTS,
   logger = console,
 } = {}) {
   const application = express();
@@ -83,6 +89,16 @@ export function createApp({
       { expiresInSeconds: jwtExpiresInSeconds },
     );
     return { token, user };
+  }
+
+  async function pushMatch(matchId) {
+    requireStore();
+    if (!pushPublicKey) {
+      throw new HttpError(503, 'Wicket alerts are not available on this server');
+    }
+    const match = await store.getMatch(matchId);
+    if (!match) throw new HttpError(404, 'Match not found');
+    return match;
   }
 
   const accountGone = () => new HttpError(401, 'This account no longer exists');
@@ -287,6 +303,37 @@ export function createApp({
     // Read after the AI has answered, so that the facts are the latest ones.
     const snapshot = await store.getScorecardSnapshot(match.id);
     response.json({ answer: answerFrom(snapshot, choice, logger) });
+  });
+
+  application.get('/api/push/key', (request, response) => {
+    response.set('Cache-Control', 'no-store').json({ publicKey: pushPublicKey });
+  });
+
+  // An endpoint is a secret, so it is sent in a body and never in a URL, which is logged.
+  application.post('/api/matches/:id/push/lookup', requireAuth, async (request, response) => {
+    const match = await pushMatch(request.params.id);
+    const { endpoint } = validatePushEndpoint(request.body, pushHosts);
+    const preferences = await store.getPushPreferences(request.user.id, match.id, endpoint);
+    response.set('Cache-Control', 'no-store').json({ preferences });
+  });
+
+  application.put('/api/matches/:id/push', requireAuth, async (request, response) => {
+    const match = await pushMatch(request.params.id);
+    const input = validatePushInput(request.body, match, pushHosts);
+    const preferences = await store.savePushSubscription({
+      ...input,
+      userId: request.user.id,
+      matchId: match.id,
+    });
+    if (!preferences) throw accountGone();
+    response.json({ preferences });
+  });
+
+  application.delete('/api/matches/:id/push', requireAuth, async (request, response) => {
+    const match = await pushMatch(request.params.id);
+    const { endpoint } = validatePushEndpoint(request.body, pushHosts);
+    const removed = await store.deletePushSubscription(request.user.id, match.id, endpoint);
+    response.json({ removed });
   });
 
   application.post(

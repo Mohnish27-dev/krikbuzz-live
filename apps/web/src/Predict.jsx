@@ -1,9 +1,10 @@
-import { useRef } from 'react';
+import { useContext, useRef } from 'react';
 import { Target, LockKeyhole, Check } from 'lucide-react';
 import { BUCKETS } from '../../api/src/predictions.js';
 import { RocketBall } from './Art';
 import { bucketLabel, resultLabel } from './useFan';
 import { Panel, Skeleton, TryAgain } from './ui';
+import { SavedScore } from './useMatch';
 
 // Why nothing can be locked while the score is not live.
 const offline = {
@@ -54,8 +55,9 @@ function LockButton({ play, signIn }) {
 }
 
 function History({ play }) {
-  const { signedIn, list, listFailed, game } = play;
+  const { signedIn, status, list, listFailed, game } = play;
   const heading = useRef(null);
+  const saved = useContext(SavedScore);
   return (
     <div className="history">
       <h3 ref={heading} tabIndex={-1}>
@@ -63,6 +65,8 @@ function History({ play }) {
       </h3>
       {!signedIn ? (
         <p>Sign in to see your predictions.</p>
+      ) : status === 'Preview' || saved ? (
+        <p>Your predictions appear when the live feed is back.</p>
       ) : !list && listFailed ? (
         <>
           <p role="alert">Could not load your predictions.</p>

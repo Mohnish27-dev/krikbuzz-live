@@ -1,6 +1,7 @@
-import { useRef } from 'react';
+import { useContext, useRef } from 'react';
 import { Trophy } from 'lucide-react';
 import { Panel, Skeleton, TryAgain } from './ui';
+import { SavedScore } from './useMatch';
 
 const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
@@ -56,11 +57,12 @@ function Current({ board, me, userId }) {
 export function Board({ play, userId }) {
   const { board, me, boardFailed, status } = play;
   const heading = useRef(null);
+  const saved = useContext(SavedScore);
   return (
     <Panel className="pad leaderboard" title="Leaderboard" icon={Trophy} headingRef={heading}>
       {board ? (
         <Current board={board} me={me} userId={userId} />
-      ) : status === 'Preview' ? (
+      ) : status === 'Preview' || saved ? (
         <p>The leaderboard appears when the live feed is back.</p>
       ) : boardFailed ? (
         <>

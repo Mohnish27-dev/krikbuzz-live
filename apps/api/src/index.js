@@ -8,6 +8,7 @@ import { createPool, runMigrations, seedAdminUser, seedDemoMatch } from './db.js
 import { validateEnv } from './env.js';
 import { createLimiter } from './limiter.js';
 import { createProviders } from './providers.js';
+import { createPush } from './push.js';
 import { createRelay } from './relay.js';
 import { createPgStore } from './store.js';
 import { startSimulator } from './simulator.js';
@@ -46,6 +47,14 @@ const limiter =
     ? createLimiter({ url: config.redisUrl, fallback: (id) => store.allowChatMessage(id) })
     : null;
 
+// Sent only by the instance that owns the simulator, so nobody is told twice.
+const push = store && config.push ? createPush({ store, keys: config.push }) : null;
+console.log(
+  push
+    ? 'Wicket push is on'
+    : 'Wicket push is off: it needs DATABASE_URL and the VAPID settings (`npm run push:keys`)',
+);
+
 let simulator = null;
 const app = createApp({
   store,
@@ -57,6 +66,7 @@ const app = createApp({
   jwtSecret: config.jwtSecret,
   jwtExpiresInSeconds: config.jwtExpiresInSeconds,
   corsOrigins: config.corsOrigins,
+  pushPublicKey: push ? config.push.publicKey : null,
   ai,
 });
 const server = http.createServer(app);
@@ -90,7 +100,9 @@ server.listen(config.port, () => {
       hub: relay ?? hub,
       matchId: 'demo',
       intervalMs: config.simulatorIntervalMs,
-      onTick: ({ seq, gameNumber, innings, match, commitMs, actualGapMs }) => {
+      onTick: ({ seq, gameNumber, innings, ball, match, commitMs, actualGapMs }) => {
+        // Returns at once too.
+        if (ball.wicket) push?.wicketFell({ ball, match });
         // Returns at once: the ball has already been sent.
         commentary?.enqueue('demo', seq);
         // The match has moved on, so this ball ended its innings.
@@ -109,6 +121,7 @@ server.listen(config.port, () => {
 async function shutdown(signal) {
   console.log(`Received ${signal}; shutting down...`);
   if (simulator) await simulator.stop().catch(console.error);
+  if (push) await push.close();
   if (commentary) await commentary.close();
   if (relay) await relay.close();
   if (limiter) await limiter.close();

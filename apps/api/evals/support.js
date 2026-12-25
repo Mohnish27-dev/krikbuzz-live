@@ -75,10 +75,10 @@ export function createStore(matchIds = ['demo']) {
 
 export async function startServer(
   t,
-  { store = createStore(), staticDir = null, ai = null, ...options } = {},
+  { store = createStore(), staticDir = null, ai = null, app = {}, ...options } = {},
 ) {
   const server = http.createServer(
-    createApp({ store, staticDir, ai, jwtSecret: 'evals-only-secret', logger: null }),
+    createApp({ store, staticDir, ai, jwtSecret: 'evals-only-secret', logger: null, ...app }),
   );
   const hub = attachWebSocketHub(server, { store, logger: { error() {} }, ...options });
   const clients = [];
@@ -141,7 +141,11 @@ export const out = {
 let counter = 0;
 
 // A match of its own in PostgreSQL, a server, and a simulator that only bowls when told to.
-export async function startMatch(t, { overs = 2, maxWickets = 10, staticDir = null } = {}) {
+// `app` holds more settings for createApp.
+export async function startMatch(
+  t,
+  { overs = 2, maxWickets = 10, staticDir = null, app = {} } = {},
+) {
   const pool = createPool(url);
   const id = `eval-${process.pid}-${Date.now()}-${(counter += 1)}`;
   let simulator;
@@ -155,7 +159,7 @@ export async function startMatch(t, { overs = 2, maxWickets = 10, staticDir = nu
   await runMigrations(pool);
   await seedDemoMatch(pool, { ...DEMO_MATCH, id, oversPerInnings: overs, maxWickets });
   const store = createPgStore(pool);
-  const { origin, hub, connect } = await startServer(t, { store, staticDir });
+  const { origin, hub, connect } = await startServer(t, { store, staticDir, app });
 
   let outcome;
   function startBowling() {

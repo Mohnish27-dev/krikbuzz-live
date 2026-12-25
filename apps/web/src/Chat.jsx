@@ -1,7 +1,8 @@
-import { useState, useLayoutEffect, useRef } from 'react';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { MessagesSquare, Send } from 'lucide-react';
 import { useChat } from './useChat';
 import { Panel, Skeleton, TryAgain } from './ui';
+import { SavedScore } from './useMatch';
 
 // When what has focus goes away, focus moves to the heading instead of falling to the page.
 function useKeepFocus(heading) {
@@ -125,10 +126,13 @@ function Room({ account, signIn, heading, ...feed }) {
 
 export function Chat({ status, ...room }) {
   const heading = useRef(null);
+  const saved = useContext(SavedScore);
   return (
     <Panel className="pad chat" title="Fan chat" icon={MessagesSquare} headingRef={heading}>
       {status === 'Preview' ? (
         <p>Chat is off in this simulated preview.</p>
+      ) : saved ? (
+        <p>Chat needs a connection. You are looking at a saved score.</p>
       ) : (
         <Room heading={heading} {...room} />
       )}

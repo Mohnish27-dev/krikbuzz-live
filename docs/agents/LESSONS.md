@@ -40,7 +40,7 @@ Validate `REDIS_URL` the way the library will read it, and never print the value
 
 Browsers told the same thing at the same moment must not all ask the server at once. Spread the reads after a silent reconnect as well as after a push. The first version spread only the push reads, and with 1500 fans it came close to showing "Reconnecting". Found by the verifier in Phase 3.6.
 
-Guard every parse of stored browser data, such as sessionStorage, and fall back to a default when it is broken. A broken stored value blanked the whole page. Found by the verifier in Phase 3.6.
+Guard every parse of stored browser data, such as sessionStorage, and fall back to a default when it is broken. A broken stored value blanked the whole page. Found by the verifier in Phase 3.6. Storage can also break a screen in ways a shape check does not foresee, and a reload repeats it, so when a screen cannot be drawn, forget the saved data. Found by the verifier in Phase 5.4.
 
 A rule that refuses older data needs a way out for when the data really goes backwards, for example after a database restore. Found by the verifier in Phase 3.6. Found again in Phase 4.1, where the client kept only the 50 highest message ids, so new messages never appeared after a database reset.
 
@@ -80,6 +80,14 @@ Do not cap a password with `maxLength`, because the browser silently cuts a past
 
 A live region that receives the same text again is not read out again, so empty it between two identical messages. Found by the worker in Phase 5.3.
 
+Work that goes on after a sign-out must check who is signed in after every `await`, because the account may have changed during the wait. A notification turn-on waiting for the permission prompt removed the next fan's subscription, and a late 401 for the first fan signed the second one out. Found by the verifier in Phase 5.4.
+
+A service worker must keep a page and the files it names from one build, or refuse to install. A deployment during an install kept a page naming a script that was not kept, which gave a blank page. A page that names no files, such as a maintenance notice, must be refused too, because `every` on an empty list is true. Found by the verifier in Phase 5.4.
+
+A failed or lost answer does not show whether the change was made, so read the state again instead of showing the old value. "Saved." appeared when nothing had been saved. Found by the verifier in Phase 5.4.
+
+Work kept aside while something else runs must be sent or dropped on purpose. A choice made while the panel was re-reading showed "Saving…" and was never sent. Found by the worker in Phase 5.4.
+
 ## Wrong assumptions
 
 Do not treat `bufferedAmount` shrinking as proof that a WebSocket client is alive, because it only drops when a whole batched write completes. Use the send callback, which shows the data has left the process. It does not prove the client received it. The orchestrator's Phase 3.1 brief made this assumption, and the worker replaced it with the send callback.
@@ -107,6 +115,14 @@ Do not assume a nullable `anyOf` in a JSON schema is accepted by every AI provid
 Figures shown side by side must be worked out from one source, because two requests can answer at different moments. In Phase 5.2 "Your performance" showed 13 points beside 0 scored overs, since the numbers came from two requests. Found by the orchestrator in Phase 5.2.
 
 Do not decide "offline" from `navigator.onLine` alone, because it reported offline on localhost without Wi-Fi while the match was live. The app's own connection decides, and the browser flag is only a hint. Found by the worker in Phase 5.3.
+
+A browser has one push subscription, shared by all its tabs and fans, and an old subscription object's `unsubscribe()` removes the current one. Change it one task at a time and never "clean up" your own, and make test stand-ins behave the same way. Found by the verifier in Phase 5.4.
+
+Group push sends by the allowlist entry, not by address origin, because one push service uses many host names. The orchestrator grouped by origin and so lost the limit for each push service. Found by the verifier in Phase 5.4.
+
+Follow README setup steps literally on the machine they are for, because a command may not exist there yet. `npm run push:keys` did not exist on the VM before `git pull`, and a wrong key stopped the migration step, not the server start. Found by the verifier in Phase 5.4.
+
+When a mutation survives, check whether the changed line does anything before writing a test for it, because the line may be dead code. `ignoreVary` had no effect with lookups by path, and it was removed after a test proved that. Found by the worker in Phase 5.4.
 
 ## Style drift
 
@@ -142,9 +158,9 @@ Phase 3.5 closes the `apps/api/src/index.js` wiring gap above, with evals that r
 
 Run mutation checks only on a copy outside the repository. In Phase 4.2 the worker ran them in the project tree while the verifier was reviewing it, and the verifier saw 3 failures that were not real.
 
-Agents working in parallel each need their own PostgreSQL database and their own Redis server. Redis pub/sub crosses database numbers, and every real server plays the match "demo". The orchestrator noticed this in Phase 4.2 before it caused a failure.
+Agents working in parallel each need their own PostgreSQL database and their own Redis server. Redis pub/sub crosses database numbers, and every real server plays the match "demo". The orchestrator noticed this in Phase 4.2 before it caused a failure. Two agents fixing at the same time in one tree also disturb each other's builds, so give one a copy, keep the base, and merge by file. Found by the orchestrator in Phase 5.4.
 
-When a fallback gives the same answer as the primary, each test must also check which path did the work. An eval passed with Redis rate limiting unplugged, because the PostgreSQL fallback gives the same results. The judge found this in Phase 4.1.
+When a fallback gives the same answer as the primary, each test must also check which path did the work. An eval passed with Redis rate limiting unplugged, because the PostgreSQL fallback gives the same results. The judge found this in Phase 4.1. A second limit does the same: alerts "turned off" sent nothing because of the five-minute limit, and a "damaged data" eval passed on the error page. Make sure only the feature can cause the result, and refuse the error page by name. Found by the orchestrator in Phase 5.4.
 
 Replace test stand-ins with the real server before review. Two workers built the server and the page at the same time, and the page's browser tests kept using stand-in routes after the real server existed. They passed with the server's chat code deleted. The verifier found this as a blocking defect in Phase 4.1.
 
@@ -160,7 +176,7 @@ Wait until the page has heard each emulated system change before making the next
 
 Give every checklist item its own eval; a reading of the code is not a check. In Phase 5.1 the judge found three items (spacing, reusable components, consistent icons) with no eval. Also run each new eval against the previous phase's code. An eval that passes there is only a regression guard, and it does not prove this phase's work. The orchestrator then added static evals for the three items. In Phase 5.3 no eval noticed when every animation was removed, and the skeleton, empty, error and retry states were checked on one panel only, so the judge rejected the phase. A checklist item about movement needs a check of `getAnimations()`, and an item about "states" needs every panel that loads something. Found in Phase 5.3.
 
-On a machine with under 4 GB of free memory, run at most three or four browser test groups at once, with the headless shell. This caps the parallel runs mentioned above. In Phase 5.1 running many browser files in parallel crashed pages and gave false failures. A test that fails only under full load is load-sensitive: "a relay does not keep the process alive" failed twice under full load and passed alone four times out of four. Report it as load-sensitive, and rerun it alone before calling it a defect or a fix. Found in Phase 5.1. In Phase 5.2 evals that start real servers failed with "Timed out waiting for: start" at the 10 s limit only while several agents were building, and they were clean when run alone. An api test, "no headers times out, is retried, and the fallback answers", failed once under load and passed three times alone. Found in Phase 5.2.
+On a machine with under 4 GB of free memory, run at most three or four browser test groups at once, with the headless shell. This caps the parallel runs mentioned above. In Phase 5.1 running many browser files in parallel crashed pages and gave false failures. A test that fails only under full load is load-sensitive: "a relay does not keep the process alive" failed twice under full load and passed alone four times out of four. Report it as load-sensitive, and rerun it alone before calling it a defect or a fix. Found in Phase 5.1. In Phase 5.2 evals that start real servers failed with "Timed out waiting for: start" at the 10 s limit only while several agents were building, and they were clean when run alone. An api test, "no headers times out, is retried, and the fallback answers", failed once under load and passed three times alone. Found in Phase 5.2. In Phase 5.4, with 1.6 GB free, no browser suites were started beside the reviewers, so check free memory before starting parallel runs.
 
 Assert that a message the fan must see is in view at phone size, not only that it exists in the page. Waiting for an element passes when it is present but far down the page; in Phase 5.2 "session expired" sat up to 3447 px down on a phone while the tests and evals passed. Select only visible elements too, because a `.first()` selector that also matched a hidden element made two older evals wait on the wrong one. Found by the worker and the orchestrator in Phase 5.2.
 
@@ -171,3 +187,13 @@ An eval whose check that something is absent has never been seen to find that th
 Use exact words in eval selectors, leave `.sr-only` text out of visible-text checks, and read backgrounds through `background-image` as well as `background-color`. A loose `/four/i` matched "1 four", a screen-reader-only label counted as visible, and a gradient hid the colour an eval read. Found by the orchestrator in Phase 5.3.
 
 Run every older phase's eval before reporting a new phase, because new markup can break their selectors. In Phase 5.3 a new "+4" inside `.score` broke an eval that watches `.score` for "animates once", and a bottom-bar rule hid the bar whenever any field had focus, which the older evals also caught. Found in Phase 5.3.
+
+An eval that calls the feature's function itself does not prove that the running server calls it. Each step of a chain (event, sending, showing) needs a check that starts from the step before it. The judge deleted the line in `index.js` that sends wicket alerts, the push listener in the service worker and the real "last updated" time, and all 18 evals still passed. Found by the judge in Phase 5.4, which rejected the phase.
+
+Check a time or date shown on the page against a known value that differs from the present moment, not against a pattern. Found by the judge in Phase 5.4.
+
+When a test holds several requests, check which hold catches which request. A three-choices test passed without its fix because one request was held twice, and a mutation showed it. Found by the orchestrator in Phase 5.4.
+
+When an agent stops at a usage limit, compare its files with a saved base before going on, because a mutation may still be in place and its unfinished runs must be repeated. Found by the orchestrator in Phase 5.4.
+
+Not proven in Phase 5.4: real push services, a real microphone and speech service, Safari, Firefox, iOS and real phones, installing to the Home Screen, and the Azure VM.

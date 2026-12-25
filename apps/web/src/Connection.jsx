@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { CircleCheck, WifiOff } from 'lucide-react';
+import { lastUpdated } from './savedMatch';
 
 const BACK_MS = 4000;
 
@@ -32,9 +33,7 @@ export function Connection({ live, online }) {
         <span>
           You are offline
           {/* The preview is sample data, so it has no last update to name. */}
-          {state &&
-            status !== 'Preview' &&
-            ' · Last update ' + new Date(state.match.updatedAt).toLocaleTimeString('en-GB')}
+          {state && status !== 'Preview' && ' · ' + lastUpdated(state.match.updatedAt)}
         </span>
       </p>
     );

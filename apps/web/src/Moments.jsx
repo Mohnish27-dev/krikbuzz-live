@@ -103,19 +103,21 @@ function commentOn({ ball, before, after, result }) {
 const caughtUp = ({ balls }) =>
   balls > 0 ? `, ${balls} ${balls === 1 ? 'ball' : 'balls'} caught up` : '';
 
+const scoreOf = ({ match }) => `${short(match.teamBatting)} ${match.runs} for ${match.wickets}`;
+
 // What to say about the connection, if anything: that it went, and where the match stands when it
 // is back. After a catch-up only the score, never the balls that were missed.
 function connectionNews({ told, back }, { status, state, back: latest }, online) {
   if (!online) return told === 'offline' ? null : { told: 'offline', text: 'You are offline' };
   if (latest && latest !== back) {
-    const { match } = state;
-    const score = `${short(match.teamBatting)} ${match.runs} for ${match.wickets}`;
-    return { back: latest, told: null, text: 'Back online' + caughtUp(latest) + '. ' + score };
+    const text = 'Back online' + caughtUp(latest) + '. ' + scoreOf(state);
+    return { back: latest, told: null, text };
   }
   // The network is back but the match is not: say nothing yet, and be ready to say it again.
   if (told === 'offline') return { told: 'lost', text: '' };
   if (status === 'Reconnecting' && !told) return { told: 'lost', text: 'Connection lost' };
-  if (status === 'Live' && told) return { told: null };
+  // Live with no count of missed balls: after an offline start, or one from a saved score.
+  if (status === 'Live' && told) return { told: null, text: 'Back online. ' + scoreOf(state) };
   return null;
 }
 

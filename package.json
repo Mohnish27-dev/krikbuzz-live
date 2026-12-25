@@ -15,6 +15,7 @@
     "dev:api": "npm run dev -w @krikbuzz/api",
     "build": "npm run build -w @krikbuzz/web",
     "ai:check": "npm run ai:check -w @krikbuzz/api",
+    "push:keys": "npm run push:keys -w @krikbuzz/api",
     "test": "node --test apps/api/test/*.test.js",
     "eval": "npm run build && node --test apps/api/evals/*.eval.js",
     "lint": "eslint .",

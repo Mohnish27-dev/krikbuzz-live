@@ -122,6 +122,8 @@ async function setup(t, options = {}) {
     reducedMotion: options.reducedMotion,
     hasTouch: options.touch,
     isMobile: options.touch,
+    // Routes are faked here, which a service worker would answer around.
+    serviceWorkers: 'block',
   });
   t.after(async () => {
     server.closeAllConnections();
@@ -396,7 +398,7 @@ test('offline has its own bar on every page, over the lost connection, until it 
   await see('.netbar.offline');
   assert.match(
     await page.locator('.netbar').textContent(),
-    /^You are offline · Last update \d\d:\d\d:\d\d$/,
+    /^You are offline · Last updated \d\d:\d\d:\d\d$/,
   );
   await see('.badge.Reconnecting');
   await score('1/0');
@@ -853,4 +855,19 @@ test('abbreviations are read out by their names', async (t) => {
     assert.equal(await page.getByRole('columnheader', { name, exact: true }).count(), 1, name);
   assert.match(await page.locator('.rates').ariaSnapshot(), /Current run rate/);
   assert.doesNotMatch(await page.locator('.rates').ariaSnapshot(), /CRR/);
+});
+
+test('live again after a start from a saved score is announced, and so is the next loss', async (t) => {
+  const { page, hub, link, hears, see, button } = await setup(t, { start: [1] });
+  await page.route('**/api/matches/demo', (route) => route.abort());
+  await page.reload();
+  await see('.savedNote');
+  await hears('Connection lost');
+  await page.unroute('**/api/matches/demo');
+  await button('Retry').click();
+  await see('.badge.Live');
+  await hears('Back online. MI 1 for 0');
+  link.tamper = (socket) => socket.terminate();
+  hub.wss.clients.forEach((socket) => socket.terminate());
+  await hears('Connection lost');
 });

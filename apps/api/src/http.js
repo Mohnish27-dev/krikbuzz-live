@@ -1,6 +1,7 @@
 import { STATUS_CODES } from 'node:http';
 import { cleanText, hasBannedWord } from './chat.js';
 import { BUCKETS } from './predictions.js';
+import { endpointAllowed, isAuthSecret, isPublicKey } from './webpush.js';
 
 export class HttpError extends Error {
   constructor(status, message, details = undefined) {
@@ -200,6 +201,44 @@ export function validateAskInput(body) {
     throw new HttpError(400, `A question must be 1 to ${MAX_QUESTION_CHARS} characters long`);
   }
   return { question };
+}
+
+const PUSH_INTERVALS = [0, 5, 15];
+const BAD_ENDPOINT = "This browser's push service is not supported";
+
+export function validatePushEndpoint(body, hosts) {
+  const endpoint = body?.endpoint;
+  if (!endpointAllowed(endpoint, hosts)) {
+    throw new HttpError(400, 'Invalid notification request', { endpoint: BAD_ENDPOINT });
+  }
+  return { endpoint };
+}
+
+// `match` gives the two team names a fan may choose from; null means every wicket.
+export function validatePushInput(body, match, hosts) {
+  const details = {};
+  const { endpoint, keys } = body?.subscription ?? {};
+  const { team, everyMinutes } = body ?? {};
+  const teams = [match.teamBatting, match.teamBowling];
+
+  if (!endpointAllowed(endpoint, hosts)) {
+    details.endpoint = BAD_ENDPOINT;
+  }
+  if (!isPublicKey(keys?.p256dh) || !isAuthSecret(keys?.auth)) {
+    details.keys = 'The subscription keys are not valid';
+  }
+  if (team !== null && !teams.includes(team)) {
+    details.team = `Choose all wickets, ${teams.join(' or ')}`;
+  }
+  if (!PUSH_INTERVALS.includes(everyMinutes)) {
+    details.everyMinutes = 'Choose every wicket, or at most one every 5 or 15 minutes';
+  }
+
+  if (Object.keys(details).length > 0) {
+    throw new HttpError(400, 'Invalid notification settings', details);
+  }
+
+  return { endpoint, p256dh: keys.p256dh, auth: keys.auth, team, everyMinutes };
 }
 
 export function validateLoginInput(body) {

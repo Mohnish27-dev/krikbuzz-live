@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, X } from 'lucide-react';
 import { Brand } from './Art';
+import { Notifications } from './Notifications';
+import { forgetPush } from './usePush';
 import { request } from './useMatch';
 
 // The server's own rules (validateSignupInput and validateLoginInput in apps/api/src/http.js),
@@ -192,7 +194,7 @@ function AccountForm({ reason, save }) {
 }
 
 // A dialog, so that signing in never takes the fan away from the live score.
-export function Account({ account, reason, save, close }) {
+export function Account({ account, reason, save, close, matchId, expire }) {
   const dialog = useRef(null);
   // Closing before the dialog leaves the page hands focus back to the button that opened it.
   useLayoutEffect(() => {
@@ -213,7 +215,14 @@ export function Account({ account, reason, save, close }) {
           <h2>{account.name}</h2>
           <p>{account.email}</p>
           {account.role === 'admin' && <p className="muted">Admin account</p>}
-          <button className="primary" onClick={() => save(null)}>
+          <Notifications matchId={matchId} token={account.token} expire={expire} />
+          <button
+            className="primary"
+            onClick={() => {
+              forgetPush(matchId, account.token);
+              save(null);
+            }}
+          >
             Sign out
           </button>
         </>

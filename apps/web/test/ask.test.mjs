@@ -109,7 +109,11 @@ async function setup(t) {
   const hub = attachWebSocketHub(server, { store, logger: { error() {} } });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    // Routes are faked here, which a service worker would answer around.
+    serviceWorkers: 'block',
+  });
   t.after(async () => {
     // A test that failed while the AI was held must not keep the server open.
     server.closeAllConnections();
@@ -304,6 +308,8 @@ test('a new game clears the answer, and a late one for the old game is dropped',
 
 test('the simulated preview says Ask the match needs the live match', async (t) => {
   const { page, see, asked } = await setup(t);
+  // The preview is for a fan with no saved score: the live visit above has just saved one.
+  await page.addInitScript(() => window.localStorage.removeItem('krik-saved'));
   await page.route('**/api/matches/demo', (route) => route.fulfill({ status: 503, json: {} }));
   await page.reload();
   await see('.badge.Preview');

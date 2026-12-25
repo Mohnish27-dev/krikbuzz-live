@@ -1,4 +1,5 @@
 import { Component, useLayoutEffect, useRef } from 'react';
+import { forgetMatches } from './savedMatch';
 
 // A card on the page. `action` is the control that sits beside the title.
 export function Panel({ title, icon: Icon, action, headingRef, className, children, ...props }) {
@@ -68,6 +69,7 @@ export class ErrorBoundary extends Component {
     return { failed: true };
   }
   componentDidCatch() {
+    forgetMatches();
     document.title = 'Something went wrong · Krikbuzz Live';
   }
   componentDidUpdate(before) {

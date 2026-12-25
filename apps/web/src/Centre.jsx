@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { MessageSquareText, ShieldCheck, Sparkles } from 'lucide-react';
+import { Bell, MessageSquareText, ShieldCheck, Sparkles } from 'lucide-react';
 import { Hero, Crease, Scorecard, Feed } from './Score';
 import { Ask } from './Ask';
 import { Chat } from './Chat';
@@ -157,7 +157,19 @@ export function Centre({ id, live, screen, go, account, expire, signIn }) {
       <p className="sr-only" role="status">
         {play.news}
       </p>
-      <MoreScreens screen={screen} admin={account?.role === 'admin'} go={go} />
+      <div className="secondRow">
+        <MoreScreens screen={screen} admin={account?.role === 'admin'} go={go} />
+        {screen === 'live' && (
+          <button
+            className="alertsEntry"
+            aria-label="Wicket alerts"
+            title="Wicket alerts"
+            onClick={() => signIn(account ? undefined : 'Sign in for wicket alerts', true)}
+          >
+            <Bell />
+          </button>
+        )}
+      </div>
       <div key={screen} className={side ? 'columns' : 'columns single'} data-screen={screen}>
         <div className="stack">{main}</div>
         {side && <aside className="stack">{side}</aside>}

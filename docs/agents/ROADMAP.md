@@ -213,3 +213,30 @@ The owner asked for all four phases in one run, with the recommended choice wher
 - [x] Keyboard navigation
 - [x] Screen-reader support
 - [x] Reduced-motion support
+
+## Phase 5.4: Bonus features
+
+Bonus 1, offline PWA scorecard:
+
+- [x] Web app manifest
+- [x] Service worker
+- [x] Cached application assets
+- [x] Last-known scorecard
+- [x] Last-updated timestamp
+- [x] Offline viewing
+
+Bonus 2, voice Ask the Match:
+
+- [x] Microphone input
+- [x] Speech recognition where supported
+- [x] Voice-to-text conversion
+- [x] Spoken answers
+- [x] Text fallback
+
+Bonus 3, wicket push notifications:
+
+- [x] Notification permission
+- [x] Push subscription
+- [x] Wicket event detection
+- [x] Push notification delivery
+- [x] User notification preferences

@@ -121,7 +121,11 @@ async function setup(t, { signedIn, seed, viewport, routes = [], open = true } =
   seed?.({ chat, player });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const context = await browser.newContext({ viewport: viewport ?? { width: 390, height: 844 } });
+  const context = await browser.newContext({
+    viewport: viewport ?? { width: 390, height: 844 },
+    // Routes are faked here, which a service worker would answer around.
+    serviceWorkers: 'block',
+  });
   t.after(async () => {
     await context.close();
     await hub.close();
@@ -549,6 +553,8 @@ test('a history that cannot be loaded can be tried again without losing focus', 
 
 test('the simulated preview has no chat and asks for none', async (t) => {
   const { page, see, click, reads } = await setup(t, { signedIn: 'Asha', open: false });
+  // The preview is for a fan with no saved score: the live visit above has just saved one.
+  await page.addInitScript(() => window.localStorage.removeItem('krik-saved'));
   await page.route('**/api/matches/demo', (route) => route.fulfill({ status: 503, json: {} }));
   await page.reload();
   await see('.badge.Preview');

@@ -120,6 +120,8 @@ async function setup(t, options = {}) {
   const context = await browser.newContext({
     viewport: options.viewport ?? { width: 390, height: 844 },
     reducedMotion: 'reduce',
+    // Routes are faked here, which a service worker would answer around.
+    serviceWorkers: 'block',
   });
   t.after(async () => {
     server.closeAllConnections();

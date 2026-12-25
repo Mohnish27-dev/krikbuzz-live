@@ -1,6 +1,7 @@
-import { useRef } from 'react';
+import { useContext, useRef } from 'react';
 import { ChartColumn } from 'lucide-react';
 import { Panel, Skeleton, TryAgain } from './ui';
+import { SavedScore } from './useMatch';
 
 // The fan's own figures for this game. A void over counts for nothing. The points are added up
 // here, because the board arrives at another moment and could disagree with the hits.
@@ -18,6 +19,7 @@ function figures(predictions, me) {
 
 function Mine({ play, signIn, predict, heading }) {
   const { signedIn, status, list, listFailed, game, board, me } = play;
+  const saved = useContext(SavedScore);
   if (!signedIn)
     return (
       <>
@@ -28,7 +30,8 @@ function Mine({ play, signIn, predict, heading }) {
       </>
     );
   // Zeros would be read as facts, so nothing is counted until the list is really here.
-  if (status === 'Preview') return <p>Your performance appears when the live feed is back.</p>;
+  if (status === 'Preview' || saved)
+    return <p>Your performance appears when the live feed is back.</p>;
   if (listFailed)
     return (
       <>

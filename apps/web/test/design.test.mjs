@@ -168,6 +168,8 @@ async function open(t, options = {}) {
     colorScheme,
     viewport: viewport ?? { width: 390, height: 844 },
     reducedMotion: options.reducedMotion,
+    // Routes are faked here, which a service worker would answer around.
+    serviceWorkers: 'block',
   });
   t.after(() => context.close());
   const page = await context.newPage();
@@ -291,7 +293,8 @@ test('the theme is set before the app bundle runs', async (t) => {
     ['light', 'dark', 'dark'],
     ['dark', 'light', 'light'],
   ]) {
-    const context = await browser.newContext({ colorScheme });
+    // Routes are faked here, which a service worker would answer around.
+    const context = await browser.newContext({ colorScheme, serviceWorkers: 'block' });
     t.after(() => context.close());
     const page = await context.newPage();
     if (stored)

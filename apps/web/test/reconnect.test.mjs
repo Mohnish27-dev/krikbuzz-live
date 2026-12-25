@@ -111,7 +111,8 @@ async function setup(t) {
   }
   bowl(1);
 
-  const context = await browser.newContext();
+  // Routes are faked here, which a service worker would answer around.
+  const context = await browser.newContext({ serviceWorkers: 'block' });
   t.after(async () => {
     await context.close();
     await hub.close();
@@ -484,6 +485,8 @@ test('Retry with the API down keeps the real score, then recovers', async (t) =>
 
 test('Retry in the preview shows Connecting and returns to Preview if it fails', async (t) => {
   const { page, badge, retry, score } = await setup(t);
+  // The preview is for a fan with no saved score: the live visit above has just saved one.
+  await page.addInitScript(() => window.localStorage.removeItem('krik-saved'));
   await page.route('**/api/**', (route) => route.fulfill({ status: 503, json: {} }));
   await page.reload();
   await badge('Preview');
