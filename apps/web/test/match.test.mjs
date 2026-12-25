@@ -86,7 +86,7 @@ test('live centre, account and reconnect through the API and WebSocket hub', asy
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.setDefaultTimeout(7000);
-  const url = 'http://127.0.0.1:' + server.address().port;
+  const url = 'http://127.0.0.1:' + server.address().port + '/?match=demo';
   await page.goto(url);
   const visible = (selector) => page.locator(selector).first().waitFor();
   const click = (name) => page.getByRole('button', { name, exact: true }).first().click();

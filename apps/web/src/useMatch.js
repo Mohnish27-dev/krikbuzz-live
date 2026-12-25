@@ -12,7 +12,10 @@ export async function request(path, options = {}) {
   if (!response.ok || !data) {
     // A form error says which field is wrong in its details, which helps more than the summary.
     const reason = Object.values(data?.details ?? {})[0] || data?.error;
-    throw Object.assign(new Error(reason || 'Service unavailable'), { status: response.status });
+    throw Object.assign(new Error(reason || 'Service unavailable'), {
+      status: response.status,
+      details: data?.details,
+    });
   }
   return data;
 }
@@ -30,6 +33,7 @@ export function useMatch(id) {
   // Counts the connections that went live. What was pushed between two of them is lost.
   const [joined, setJoined] = useState(0);
   const [pushed, setPushed] = useState(null);
+  const [missing, setMissing] = useState(false);
   const retryNow = useRef(null);
   // These are handed to listeners one by one: state would keep only the last of a batch.
   const listeners = useRef(
@@ -158,8 +162,12 @@ export function useMatch(id) {
           }
         };
         socket.onclose = drop;
-      } catch {
-        reconnect();
+      } catch (error) {
+        // A wrong address must not be answered with the sample match. The demo always
+        // exists, so a 404 there means the API is not being served, which is the preview.
+        if (error.status === 404 && !current && id !== 'demo') {
+          if (active) setMissing(true);
+        } else reconnect();
       }
     }
     function offline() {
@@ -200,6 +208,7 @@ export function useMatch(id) {
     status,
     joined,
     pushed,
+    missing,
     subscribe,
     retry: () => retryNow.current(),
   };

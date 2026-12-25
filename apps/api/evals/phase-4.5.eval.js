@@ -343,7 +343,7 @@ test('e2e: the summary appears on the live page and stays on the scorecard', opt
   page.setDefaultTimeout(10_000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(`http://${server.origin}/`, { timeout: 30_000 });
+  await page.goto(`http://${server.origin}/?match=demo`, { timeout: 30_000 });
   await page.locator('.badge.Live').waitFor();
   assert.equal(await page.getByText('What stood out here').count(), 0);
   await playInnings(server, 1);

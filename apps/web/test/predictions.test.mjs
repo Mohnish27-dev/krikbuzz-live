@@ -263,7 +263,7 @@ async function setup(t, options = {}) {
   }
   for (const route of routes ?? []) await page.route(...route);
   const url = 'http://127.0.0.1:' + server.address().port;
-  await page.goto(url);
+  await page.goto(url + '/?match=demo');
   const see = (selector) => page.locator(selector).first().waitFor();
   await see('.badge.Live');
 
@@ -429,7 +429,7 @@ test('an expired token signs out quietly and leaves the public board', async (t)
       return { ...user, token: tokenFor(user, { nowSeconds: 1, expiresInSeconds: 1 }) };
     },
   });
-  await see('.prediction [role="alert"]:text-is("Your session expired. Sign in again.")');
+  await see('[role="alert"]:text-is("Your session expired. Sign in again.")');
   await see('.login:has-text("Sign in")');
   await see('.score strong:text-is("0/0")');
   await click('Leaderboard');

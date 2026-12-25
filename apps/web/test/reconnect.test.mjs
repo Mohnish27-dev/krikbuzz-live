@@ -171,7 +171,7 @@ async function setup(t) {
     await badge('Reconnecting');
   }
 
-  await page.goto('http://127.0.0.1:' + server.address().port);
+  await page.goto('http://127.0.0.1:' + server.address().port + '/?match=demo');
   await until(() => window.seen.timers.includes(15000));
   await score('1/0');
   // Forget the initial load, so only what happens during the test is asserted.

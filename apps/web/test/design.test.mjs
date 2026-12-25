@@ -14,7 +14,15 @@ import { applyDelivery } from '../../api/src/engine.js';
 import { DEMO_MATCH } from '../../api/src/db.js';
 
 const WIDTHS = [320, 375, 560, 800, 920, 1360];
-const TABS = ['Live', 'Scorecard', 'Predict', 'Leaderboard', 'Fan chat'];
+const TABS = [
+  'Live',
+  'Scorecard',
+  'Predict',
+  'Leaderboard',
+  'Fan chat',
+  'Commentary',
+  'Ask the match',
+];
 const FAN = { id: '1', name: 'Asha', email: 'asha@example.test', token: 'test-token' };
 
 let browser, server, hub, url;
@@ -127,7 +135,21 @@ async function stubFanRoutes(page) {
       ],
     },
     ask: { answer: 'Rohit Sharma, in Match 1.' },
+    simulate: { state: 'running', intervalMs: 2500 },
   };
+  const provider = { name: 'gemini', model: 'm', dailyLimit: 500, usedToday: 1 };
+  const spent = { day: '2026-12-25', provider: 'gemini', model: 'm', feature: 'ask' };
+  await page.route('**/api/ai/usage', (route) =>
+    route.fulfill({
+      json: {
+        providers: [
+          { ...provider, state: 'ok' },
+          { ...provider, name: 'gateway', state: 'cooling-down' },
+        ],
+        usage: [{ ...spent, requests: 2, failures: 0, inputTokens: 9, outputTokens: 9 }],
+      },
+    }),
+  );
   await page.route(/\/api\/matches\/demo\/(\w+)/, (route) => {
     const what = new URL(route.request().url()).pathname.split('/').at(-1);
     if (what === 'balls') return route.fallback();
@@ -155,12 +177,12 @@ async function open(t, options = {}) {
   t.after(() => assert.deepEqual(errors, []));
   if (init) await page.addInitScript(init);
   if (signedIn)
-    await page.addInitScript(
-      (fan) => sessionStorage.setItem('krik-user', JSON.stringify(fan)),
-      FAN,
-    );
+    await page.addInitScript((fan) => sessionStorage.setItem('krik-user', JSON.stringify(fan)), {
+      ...FAN,
+      role: options.role,
+    });
   await stubFanRoutes(page);
-  await page.goto(url);
+  await page.goto(url + (options.path ?? '/?match=demo'));
   const see = (selector) => page.locator(selector).first().waitFor();
   const click = (name) => page.getByRole('button', { name, exact: true }).first().click();
   if (ready) await see(ready);
@@ -275,7 +297,7 @@ test('the theme is set before the app bundle runs', async (t) => {
     if (stored)
       await page.addInitScript((value) => localStorage.setItem('krik-theme', value), stored);
     await page.route('**/assets/*.js', (route) => route.abort());
-    await page.goto(url);
+    await page.goto(url + '/?match=demo');
     assert.equal(await page.locator('#root').innerHTML(), '');
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), expected);
   }
@@ -422,6 +444,18 @@ for (const colorScheme of ['light', 'dark']) {
     await click('Sign out');
     await see('.chat .signIn');
     await readable('signed out');
+    await click('Commentary');
+    await see('.feed .commentary');
+    await readable('commentary');
+    await click('Ask the match');
+    await see('.conversation .response');
+    await readable('ask');
+    await click('Leaderboard');
+    await see('.performance .primary');
+    await readable('performance, signed out');
+    await click('Krikbuzz home');
+    await see('.preview .teams');
+    await readable('landing');
     await click('Predict');
     await see('.prediction .primary');
     await readable('predictions, signed out');
@@ -440,6 +474,23 @@ for (const colorScheme of ['light', 'dark']) {
   });
 }
 
+for (const colorScheme of ['light', 'dark']) {
+  test('the admin screen is readable and fits in the ' + colorScheme + ' theme', async (t) => {
+    const path = '/?match=demo&screen=admin';
+    const options = { colorScheme, reducedMotion: 'reduce', signedIn: true, role: 'admin', path };
+    const { page, see } = await open(t, options);
+    await see('.usage tbody tr');
+    await see('.facts dd.running');
+    const { bad, checked } = await page.evaluate(lowContrast);
+    assert.ok(checked > 20, 'only ' + checked + ' texts found');
+    assert.deepEqual(bad, []);
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 880 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    }
+  });
+}
+
 test('no screen scrolls sideways at any width, in either theme', async (t) => {
   const init = () =>
     sessionStorage.setItem(
@@ -450,7 +501,7 @@ test('no screen scrolls sideways at any width, in either theme', async (t) => {
     const { page, click } = await open(t, { colorScheme, init });
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 880 });
-      for (const tab of TABS) {
+      for (const tab of ['Krikbuzz home', ...TABS]) {
         await click(tab);
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth),

@@ -243,7 +243,7 @@ test('e2e: two fans talk through real browsers', options, async (t) => {
     page.setDefaultTimeout(8000);
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('dialog', () => errors.push('a message ran as code'));
-    await page.goto(`http://${server.origin}/`);
+    await page.goto(`http://${server.origin}/?match=demo`);
     await page.locator('.badge.Live').waitFor();
     await page.getByRole('navigation').getByRole('button', { name: 'Fan chat' }).click();
     if (name) {

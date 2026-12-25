@@ -68,7 +68,8 @@ for (const colorScheme of ['light', 'dark']) {
       await page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
       await settled(page);
       const { checked, found } = await lowContrast(page);
-      assert.ok(checked > 15, `${name}: only ${checked} texts were checked`);
+      // Proves that text was found at all. The smallest screens have little over ten.
+      assert.ok(checked >= 10, `${name}: only ${checked} texts were checked`);
       assert.deepEqual(found, [], `${name} (${colorScheme})`);
     }
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();

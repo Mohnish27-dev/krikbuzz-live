@@ -182,7 +182,7 @@ async function setup(t, { signedIn, seed, viewport, routes = [], open = true } =
     );
   }
   for (const route of routes) await page.route(...route);
-  await page.goto('http://127.0.0.1:' + server.address().port);
+  await page.goto('http://127.0.0.1:' + server.address().port + '/?match=demo');
   const see = (selector) => page.locator(selector).first().waitFor();
   await see('.badge.Live');
   const click = (name) => page.getByRole('button', { name, exact: true }).first().click();

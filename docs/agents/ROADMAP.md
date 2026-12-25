@@ -184,3 +184,16 @@ The owner asked for all four phases in one run, with the recommended choice wher
 - [x] Consistent icons
 - [x] Dark theme
 - [x] Animation system
+
+## Phase 5.2: Complete application screens
+
+- [x] Landing page: live match preview and entry
+- [x] Login and signup: form validation and authentication
+- [x] Match centre: live scoreboard and match status
+- [x] Scorecard: complete batting and bowling statistics
+- [x] Commentary: delivery-by-delivery timeline
+- [x] Predictions: prediction cards and locking state
+- [x] Leaderboard: rankings and personal performance
+- [x] Fan chat: moderated live discussions
+- [x] Ask the Match: AI conversation interface
+- [x] Admin dashboard: simulator management

@@ -165,7 +165,7 @@ test(
     const page = await browser.newPage();
     const attempts = [];
     page.on('websocket', (ws) => attempts.push({ at: Date.now(), url: new URL(ws.url()) }));
-    await page.goto(`http://${origin}`);
+    await page.goto(`http://${origin}/?match=demo`);
     await page.locator('.Live').first().waitFor();
     assert.equal(attempts.length, 1);
 

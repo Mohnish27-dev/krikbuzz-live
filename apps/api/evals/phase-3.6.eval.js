@@ -128,7 +128,10 @@ test('correctness: ties, last match and other fans appear without a reload', opt
   const text = (await page.locator('main').innerText()).replace(/\s+/g, ' ');
   assert.match(text, /#?1\b[^#]*Bea.*#?1\b[^#]*Chen.*#?3\b[^#]*Dev/);
   await match.bowl(run(1));
-  await shows(/last match/i);
+  await page
+    .locator('.leaderboard')
+    .getByText(/last match/i)
+    .waitFor(); // The hero says it too.
   await shows('Bea');
   await shows(/no points yet/i);
 });
@@ -268,7 +271,10 @@ test('end to end: a fan follows two matches without touching reload', options, a
   await match.bowl(run(1)); // Won on the first ball: that over is void.
   await shows(/void/i);
   await tab('Leaderboard');
-  await shows(/last match/i);
+  await page
+    .locator('.leaderboard')
+    .getByText(/last match/i)
+    .waitFor(); // The hero says it too.
   await shows('Rival');
   await tab('Predict');
   await button(bucket('0-5')).click();

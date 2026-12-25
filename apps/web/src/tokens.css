@@ -33,6 +33,8 @@
   --danger: #b41638;
   --success: #62ecc4;
   --warning: #ffcc70;
+  /* Good news written on a panel. "success" is only for the dark hero. */
+  --positive: #0b7350;
   --on-warning: #342407;
   --disabled-fill: #e3e0f5;
   --on-disabled: #57516f;
@@ -149,6 +151,8 @@
   --icon-md: 20px;
   --icon-lg: 24px;
   --target: 40px;
+  /* The Ask conversation scrolls inside itself past this. */
+  --conversation-height: 46vh;
 
   /* Motion */
   --time-hover: 0.18s;
@@ -195,6 +199,7 @@
   --focus-ring: #ab9bff;
 
   --danger: #ff8fa1;
+  --positive: #62ecc4;
   --disabled-fill: #2e2c47;
   --on-disabled: #bbb7d6;
   --backdrop: #04050bcc;

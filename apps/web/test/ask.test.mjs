@@ -138,7 +138,7 @@ async function setup(t) {
       return realFetch(url, options);
     };
   });
-  await page.goto('http://127.0.0.1:' + server.address().port);
+  await page.goto('http://127.0.0.1:' + server.address().port + '/?match=demo');
   const see = (selector) => page.locator(selector).first().waitFor();
   await see('.badge.Live');
 

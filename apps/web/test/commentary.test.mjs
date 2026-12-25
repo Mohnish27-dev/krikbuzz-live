@@ -131,7 +131,7 @@ async function setup(t, { seed, routes = [], viewport, live = true } = {}) {
     };
   });
   for (const route of routes) await page.route(...route);
-  await page.goto('http://127.0.0.1:' + server.address().port);
+  await page.goto('http://127.0.0.1:' + server.address().port + '/?match=demo');
   const see = (selector) => page.locator(selector).first().waitFor();
   await see(live ? '.badge.Live' : '.badge.Preview');
 

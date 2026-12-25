@@ -78,8 +78,8 @@ function History({ play }) {
   );
 }
 
-export function Predict({ play, details, expired, signIn }) {
-  const { signedIn, open, locked, sending, selected, problem } = play;
+export function Predict({ play, details, signIn }) {
+  const { open, locked, sending, selected, problem } = play;
   const fixed = !open || !!locked || sending;
   return (
     <Panel className="prediction pad" title="Predict the over" icon={Target}>
@@ -101,7 +101,6 @@ export function Predict({ play, details, expired, signIn }) {
       <LockButton play={play} signIn={signIn} />
       <p className="lockStatus">{lockStatus(play)}</p>
       {problem && <p role="alert">{problem.text}</p>}
-      {expired && !signedIn && <p role="alert">Your session expired. Sign in again.</p>}
       <small>10 pts exact, 3 pts adjacent</small>
       {details && <History play={play} />}
     </Panel>

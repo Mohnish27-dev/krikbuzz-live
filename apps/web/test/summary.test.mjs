@@ -119,7 +119,7 @@ async function setup(t, { saved = [], answer, viewport, live = true } = {}) {
 
   const nextRead = () => once(reads, 'answered', { signal: AbortSignal.timeout(7000) });
   const first = live && nextRead();
-  await page.goto('http://127.0.0.1:' + server.address().port);
+  await page.goto('http://127.0.0.1:' + server.address().port + '/?match=demo');
   const see = (selector) => page.locator(selector).first().waitFor();
   await see(live ? '.badge.Live' : '.badge.Preview');
 

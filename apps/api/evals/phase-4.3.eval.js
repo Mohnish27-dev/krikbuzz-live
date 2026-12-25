@@ -244,7 +244,7 @@ test(
     page.setDefaultTimeout(8000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.goto(`http://${server.origin}/`, { timeout: 30_000 });
+    await page.goto(`http://${server.origin}/?match=demo`, { timeout: 30_000 });
     await page.locator('.badge.Live').waitFor();
     const [ball] = await server.bowl();
     const row = page.locator('#feed .delivery').first();

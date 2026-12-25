@@ -286,7 +286,7 @@ test('e2e: a fan asks on a phone and gets the stored answer', options, async (t)
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(`http://${server.origin}/`, { timeout: 30_000 });
+  await page.goto(`http://${server.origin}/?match=demo`, { timeout: 30_000 });
   await page.locator('.badge.Live').waitFor();
   const panel = page.locator('#ask');
   const box = panel.getByRole('textbox');

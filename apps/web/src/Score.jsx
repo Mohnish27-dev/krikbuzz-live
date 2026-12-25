@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Activity,
   Handshake,
+  MessageSquareText,
   Share2,
   Signal,
   Radio,
@@ -24,7 +25,7 @@ function useFresh(value, joined, status) {
   return last.fresh;
 }
 
-function Team({ name, score, batting, fresh }) {
+export function Team({ name, score, batting, fresh }) {
   return (
     <div className="team">
       <Crest team={name} />
@@ -67,7 +68,68 @@ function Ball({ value }) {
   const color = { 4: 'four', 6: 'six', W: 'out' }[value] || (value.length > 1 ? 'extra' : '');
   return <span className={'ball ' + color}>{value}</span>;
 }
-export function Hero({ card: c, match, status, joined, retry }) {
+export function StatusBadge({ status }) {
+  return (
+    <span className={'badge ' + status}>
+      <i />
+      {status}
+    </span>
+  );
+}
+
+// What the chasing side needs, or how much of the first innings is left.
+export function Equation({ card: c }) {
+  const balls = c.remainingBalls + (c.remainingBalls === 1 ? ' ball' : ' balls');
+  if (c.target == null)
+    return (
+      <p className="equation">
+        {short(c.battingTeam)} batting first <span>·</span> <b>{balls} left</b>
+      </p>
+    );
+  const runs = c.target - c.runs;
+  return (
+    <p className="equation">
+      {short(c.battingTeam)} need{' '}
+      <b>
+        {runs} {runs === 1 ? 'run' : 'runs'}
+      </b>{' '}
+      from <b>{balls}</b>
+    </p>
+  );
+}
+
+export function LastSix({ card: c }) {
+  return (
+    <div className="recent">
+      Last 6{' '}
+      <div className="group">
+        {c.recentSix.map((value, i) => (
+          <Ball key={c.lastSeq - c.recentSix.length + i} value={value} />
+        ))}
+        {Array.from({ length: 6 - c.recentSix.length }, (_, i) => (
+          <span className="emptyBall" key={'empty' + i} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function RetryBar({ status, retry }) {
+  if (status === 'Live' || status === 'Connecting') return null;
+  return (
+    <div className="retry">
+      {status === 'Preview'
+        ? 'Live feed unavailable · Local simulation'
+        : 'Connection lost · Retrying'}
+      <button onClick={retry}>
+        <RefreshCw /> Retry
+      </button>
+    </div>
+  );
+}
+
+// `slim` leaves the score and the equation, so that a phone shows the screen's own content.
+export function Hero({ card: c, match, status, joined, retry, slim }) {
   const fresh = useFresh(c.runs + '-' + c.wickets, joined, status);
   const [notice, setNotice] = useState('');
   const [initialSeq] = useState(c.lastSeq);
@@ -87,14 +149,11 @@ export function Hero({ card: c, match, status, joined, retry }) {
   const chasing = c.target != null;
   const total = match.oversPerInnings;
   return (
-    <section className="hero" aria-label="Match score">
+    <section className={slim ? 'hero slim' : 'hero'} aria-label="Match score">
       <div className="sky">
         <div className="meta row">
           <div className="group">
-            <span className={'badge ' + status}>
-              <i />
-              {status}
-            </span>
+            <StatusBadge status={status} />
             <span>Match {c.currentGame}</span>
             <b>·</b>
             {total} overs<b>·</b>
@@ -127,27 +186,7 @@ export function Hero({ card: c, match, status, joined, retry }) {
           </span>
           <Team name={c.bowlingTeam} score={c.previousInnings} />
         </div>
-        <p className="equation">
-          {chasing ? (
-            <>
-              {short(c.battingTeam)} need{' '}
-              <b>
-                {c.target - c.runs} {c.target - c.runs === 1 ? 'run' : 'runs'}
-              </b>{' '}
-              from{' '}
-              <b>
-                {c.remainingBalls} {c.remainingBalls === 1 ? 'ball' : 'balls'}
-              </b>
-            </>
-          ) : (
-            <>
-              {short(c.battingTeam)} batting first <span>·</span>{' '}
-              <b>
-                {c.remainingBalls} {c.remainingBalls === 1 ? 'ball' : 'balls'} left
-              </b>
-            </>
-          )}
-        </p>
+        <Equation card={c} />
       </div>
       <div className="heroBottom">
         <div className="rates">
@@ -174,33 +213,14 @@ export function Hero({ card: c, match, status, joined, retry }) {
             </>
           )}
         </div>
-        <div className="recent">
-          Last 6{' '}
-          <div className="group">
-            {c.recentSix.map((value, i) => (
-              <Ball key={c.lastSeq - c.recentSix.length + i} value={value} />
-            ))}
-            {Array.from({ length: 6 - c.recentSix.length }, (_, i) => (
-              <span className="emptyBall" key={'empty' + i} />
-            ))}
-          </div>
-        </div>
+        <LastSix card={c} />
       </div>
       {c.lastResult && (
         <div className="previous">
           Last match <span>·</span> {resultText(c.lastResult)}
         </div>
       )}
-      {status !== 'Live' && status !== 'Connecting' && (
-        <div className="retry">
-          {status === 'Preview'
-            ? 'Live feed unavailable · Local simulation'
-            : 'Connection lost · Retrying'}
-          <button onClick={retry}>
-            <RefreshCw /> Retry
-          </button>
-        </div>
-      )}
+      <RetryBar status={status} retry={retry} />
     </section>
   );
 }
@@ -376,9 +396,11 @@ function describe(ball) {
     ball.totalRuns + ' runs'
   );
 }
-export function Feed({ balls, card, lines }) {
+// `full` is the Commentary screen: every ball so far, with the innings named at each over.
+export function Feed({ balls, card, lines, full }) {
   const [filter, setFilter] = useState('All');
   const [limit, more] = useState(12);
+  const team = (innings) => short(innings === card.innings ? card.battingTeam : card.bowlingTeam);
   const all = groupedOvers(balls)
     .flatMap((over) => over.balls.map((b) => ({ ...b, over })))
     .reverse()
@@ -387,8 +409,8 @@ export function Feed({ balls, card, lines }) {
     <Panel
       className="feed"
       id="feed"
-      title="Ball by ball"
-      icon={Radio}
+      title={full ? 'Commentary' : 'Ball by ball'}
+      icon={full ? MessageSquareText : Radio}
       action={
         <select
           aria-label="Filter deliveries"
@@ -403,19 +425,18 @@ export function Feed({ balls, card, lines }) {
         </select>
       }
     >
-      {all.slice(0, limit).map((b, i) => (
+      {all.slice(0, full ? all.length : limit).map((b, i) => (
         <Fragment key={b.seq}>
           {b.over !== all[i - 1]?.over && (
             <h3 className="overHeading">
+              {full && team(b.innings) + ' innings · '}
               Over {b.over.number} · {b.over.runs} {b.over.runs === 1 ? 'run' : 'runs'}
             </h3>
           )}
           <div className="delivery">
             <span className="muted">
               {b.label}
-              <small>
-                {short(b.innings === card.innings ? card.battingTeam : card.bowlingTeam)}
-              </small>
+              <small>{team(b.innings)}</small>
             </span>
             <Ball value={token(b)} />
             <div>
@@ -432,7 +453,7 @@ export function Feed({ balls, card, lines }) {
         </Fragment>
       ))}
       {!all.length && <p className="pad muted">No matching deliveries yet</p>}
-      {all.length > limit && (
+      {!full && all.length > limit && (
         <button className="link pad" onClick={() => more(limit + 18)}>
           Show more deliveries
         </button>

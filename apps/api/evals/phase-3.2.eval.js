@@ -153,7 +153,7 @@ describe('end to end', { concurrency: true, timeout: 60_000 }, () => {
     const cursors = [];
     page.on('websocket', (ws) => cursors.push(new URL(ws.url()).searchParams.get('since')));
     await page.addInitScript(recorder);
-    await page.goto(`http://${server.origin}`);
+    await page.goto(`http://${server.origin}/?match=demo`);
     const badge = (name, timeout = 5000) => page.locator(`.badge.${name}`).waitFor({ timeout });
     const score = (value, timeout = 5000) =>
       page.locator(`.score strong:text-is("${value}")`).first().waitFor({ timeout });

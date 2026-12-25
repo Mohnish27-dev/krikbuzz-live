@@ -388,3 +388,27 @@ Every design decision is a CSS variable in `apps/web/src/tokens.css`: colours by
 | Animation   | All keyframes are together at the end of `styles.css`, and the system's "reduce motion" setting turns them off.                                                                           |
 
 The Phase 5.1 evals need only a browser (see `BROWSER_EXE`).
+
+## Phase 5.2 application screens
+
+`/` is the landing page with a live preview of the match. `/?match=demo` is the match centre, and `&screen=` opens one of its screens, so every screen can be reloaded, shared and left with Back.
+
+| Screen        | Address               | What it shows                                                                                       |
+| ------------- | --------------------- | --------------------------------------------------------------------------------------------------- |
+| Landing       | `/`                   | Live preview, "Watch live", sign up, and ways into the features                                     |
+| Live          | `/?match=demo`        | Score, batters and bowler, latest innings summary, ball by ball, prediction, questions              |
+| Scorecard     | `&screen=scorecard`   | Both innings: batting, extras, total, bowling, fall of wickets, AI summaries                        |
+| Commentary    | `&screen=commentary`  | Every ball of the match so far, with AI lines and a filter                                          |
+| Predict       | `&screen=predict`     | The open over, when it locks, and the fan's own predictions                                         |
+| Leaderboard   | `&screen=leaderboard` | Rankings and "Your performance"                                                                     |
+| Fan chat      | `&screen=chat`        | Moderated live chat                                                                                 |
+| Ask the match | `&screen=ask`         | The questions and answers of this game as a conversation                                            |
+| Admin         | `&screen=admin`       | Pause, resume, bowl one ball, restart the timer, and AI usage. Shown to admins; the server decides. |
+
+- `useRoute.js` reads and writes the address with the browser's History API. There is no router package.
+- The landing page and the match centre share one `useMatch` connection, so entering the match opens no second WebSocket.
+- `Account.jsx` checks each field with the server's rules before sending, and puts the server's own answer at the right field. It is a dialog, so signing in never takes a fan away from the score.
+- On a phone every screen except Live has a smaller score bar, so its own content is in view at once.
+- An address with an unknown match says "Match not found" instead of showing the simulated preview.
+
+Sign in with the account from `ADMIN_EMAIL` to see the Admin screen. The Phase 5.2 evals need `TEST_DATABASE_URL` and a browser.

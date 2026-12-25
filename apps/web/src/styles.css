@@ -126,7 +126,7 @@ header {
   height: 60px;
   padding: 0 var(--space-1);
 }
-nav {
+.bar nav {
   display: flex;
   position: fixed;
   inset: auto 0 0;
@@ -136,7 +136,7 @@ nav {
   box-shadow: var(--shadow-nav);
   border-top: 1px solid var(--line);
 }
-nav button {
+.bar nav button {
   flex: 1;
   flex-direction: column;
   position: relative;
@@ -146,14 +146,14 @@ nav button {
   gap: var(--space-1);
   min-height: 62px;
 }
-nav .lucide {
+.bar nav .lucide {
   width: var(--icon-md);
   height: var(--icon-md);
 }
-nav [aria-current] {
+.bar nav [aria-current] {
   color: var(--accent);
 }
-nav [aria-current]:after {
+.bar nav [aria-current]:after {
   content: '';
   position: absolute;
   top: 0;
@@ -176,21 +176,50 @@ main {
 .columns {
   animation: slide var(--time-slide) var(--ease-out);
 }
-/* Shortcuts to the two parts of Live that sit far down a phone screen. */
-.jump {
+/* The screens that are not in the main navigation, under the score on every width. */
+.expired {
+  position: sticky;
+  top: var(--space-2);
+  z-index: var(--z-notice);
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--gap);
+}
+.expired [role='alert'] {
+  margin: 0;
+}
+.expired button {
+  flex-shrink: 0;
+}
+/* Tabbing backwards scrolls a control to the top edge, which is where the notice is. */
+html:has(.expired) {
+  scroll-padding-top: 96px;
+}
+.moreScreens {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   margin-bottom: var(--gap);
 }
-.jump button {
-  flex: 1;
-  padding: var(--space-3) 2px;
-  border-radius: var(--radius-lg);
+.moreScreens button {
+  flex: 1 1 auto;
+  min-height: var(--target);
+  padding: var(--space-2);
+  border-radius: var(--radius-pill);
   background: var(--surface);
   border: 1px solid var(--line);
   font-size: var(--font-md);
+  white-space: nowrap;
 }
-.jump .lucide {
+.moreScreens .lucide {
+  color: var(--accent);
+}
+.moreScreens [aria-current] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
   color: var(--accent);
 }
 
@@ -893,6 +922,14 @@ thead th {
 .message.mine {
   background: var(--accent-soft);
 }
+.conversation {
+  position: relative;
+  max-height: var(--conversation-height);
+  overflow-y: auto;
+}
+.more {
+  min-height: var(--target);
+}
 .response b,
 .ask [role='alert'] b {
   display: block;
@@ -910,13 +947,260 @@ thead th {
   color: var(--muted);
 }
 
+/* ---------- Screens: account ---------- */
+
+.formField {
+  margin-top: var(--space-4);
+}
+.formField label {
+  margin: 0;
+}
+.control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+dialog .control input {
+  margin: 0;
+  min-width: 0;
+  min-height: 44px;
+}
+.control input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+dialog .control .reveal {
+  margin: 0;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-strong);
+  color: var(--text-soft);
+}
+.reveal[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+.formField small,
+.fieldError {
+  margin-top: var(--space-1);
+  font-size: var(--font-sm);
+}
+.fieldError {
+  color: var(--danger);
+}
+dialog [role='alert'] {
+  margin-top: var(--space-4);
+}
+dialog form .link {
+  width: 100%;
+  min-height: var(--target);
+  margin-top: var(--space-2);
+}
+
+/* ---------- Screens: landing ---------- */
+
+.landing {
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+.landing h1 {
+  font-size: var(--font-score);
+  font-weight: var(--weight-score);
+  line-height: 1.1;
+  letter-spacing: -1.3px;
+  margin-top: var(--space-2);
+}
+.lead {
+  margin: var(--space-3) 0 var(--space-5);
+  font-size: var(--font-xl);
+  line-height: 1.5;
+  color: var(--text-soft);
+}
+.intro > .primary {
+  min-height: 48px;
+  font-size: var(--font-xl);
+}
+.welcome {
+  margin-top: var(--space-4);
+  color: var(--text-soft);
+}
+.welcome .group {
+  margin-top: var(--space-2);
+}
+.secondary {
+  min-height: var(--target);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  font-size: var(--font-md);
+}
+.secondary[aria-disabled='true'] {
+  background: var(--disabled-fill);
+  color: var(--on-disabled);
+}
+.landing .hero,
+.landing .loader {
+  margin: 0;
+  min-width: 0;
+}
+.preview .meta {
+  justify-content: flex-start;
+}
+.preview .heroBottom {
+  padding: 0 var(--space-4);
+}
+.features {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.feature {
+  width: 100%;
+  height: 100%;
+  justify-content: flex-start;
+  gap: var(--space-3);
+  text-align: left;
+  color: inherit;
+}
+.feature > span {
+  flex: 1;
+}
+.feature b {
+  display: block;
+  font-size: var(--font-xl);
+}
+.feature small {
+  margin-top: var(--space-1);
+}
+.feature > .lucide:first-child {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+  color: var(--accent);
+}
+
+/* ---------- Screens: performance ---------- */
+
+.performance .primary {
+  margin-top: var(--space-4);
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.stats div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  text-align: center;
+  padding: var(--space-3) var(--space-1);
+  border-radius: var(--radius-lg);
+  background: var(--surface-inset);
+}
+.stats dt {
+  font-size: var(--font-sm);
+  color: var(--muted);
+}
+.stats dd {
+  font-size: var(--font-6xl);
+  font-weight: var(--weight-heavy);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Screens: admin ---------- */
+
+.adminGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+.facts {
+  margin-top: var(--space-3);
+}
+.facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+.facts dt {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.facts dd {
+  min-width: 0;
+  text-align: right;
+  font-weight: var(--weight-semibold);
+}
+.facts .running,
+.state.ok {
+  color: var(--positive);
+}
+.facts .paused,
+.facts .standby,
+.state {
+  color: var(--danger);
+}
+.commands {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+.providers li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+.providers small {
+  width: 100%;
+}
+.state {
+  font-size: var(--font-sm);
+  font-weight: var(--weight-bold);
+}
+.aiUsage h3 {
+  margin: var(--space-5) 0 var(--space-2);
+}
+.aiUsage .heading {
+  padding: 0;
+}
+.usage {
+  overflow-x: auto;
+}
+.usage table {
+  table-layout: auto;
+  white-space: nowrap;
+  font-size: var(--font-sm);
+}
+.usage th,
+.usage td,
+.usage th:first-child,
+.usage th:last-child,
+.usage td:last-child {
+  width: auto;
+  height: var(--target);
+  padding: 0 var(--space-2);
+}
+
+/* Day and names read from the left, figures from the right. */
+.usage th:nth-child(-n + 3),
+.usage td:nth-child(-n + 3) {
+  text-align: left;
+}
+
 /* ---------- Responsive ---------- */
 
-@media (min-width: 800px) {
-  .jump {
-    display: none;
-  }
-}
 @media (max-width: 559px) {
   .updated {
     position: absolute;
@@ -950,6 +1234,9 @@ thead th {
   .meta .badge {
     font-size: var(--font-3xs);
   }
+  .moreScreens .lucide {
+    display: none;
+  }
   .score span {
     display: block;
   }
@@ -978,7 +1265,27 @@ thead th {
   .sky {
     background-image: var(--hero-shade-narrow), url(./stadium.svg);
   }
-  .columns .stack {
+  /* Away from Live the hero keeps the badge, teams, score and equation. */
+  .hero.slim .heroBottom,
+  .hero.slim .previous,
+  .hero.slim .updated,
+  .hero.slim .vs {
+    display: none;
+  }
+  .hero.slim .sky {
+    padding-bottom: var(--space-3);
+  }
+  .hero.slim .teams {
+    margin: var(--space-2) 0;
+  }
+  .hero.slim .team {
+    gap: 0;
+  }
+  .hero.slim .crest {
+    display: none;
+  }
+  /* On Live the prediction card comes before the long ball by ball list. */
+  .columns[data-screen='live'] .stack {
     display: contents;
   }
   .feed {
@@ -995,6 +1302,13 @@ thead th {
 @media (min-width: 560px) {
   :root {
     --pad: var(--space-5);
+  }
+  .features {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .moreScreens button {
+    flex: 0 1 auto;
+    padding-inline: var(--space-5);
   }
   .shell {
     width: min(1120px, 100% - 48px);
@@ -1070,6 +1384,52 @@ thead th {
   .columns {
     display: grid;
     grid-template-columns: minmax(0, 1.78fr) minmax(314px, 1fr);
+    align-items: start;
+  }
+  /* The side column is too narrow for the larger table text. */
+  aside table {
+    font-size: var(--font-md);
+  }
+  aside th:last-child,
+  aside td:last-child {
+    width: 22%;
+  }
+  .columns.single {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The preview sits beside the words, and the four ways in go underneath. */
+  .landing {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    align-items: center;
+    column-gap: var(--space-8);
+  }
+  .landing h1 {
+    font-size: var(--font-score-wide);
+  }
+  .intro > .primary {
+    width: auto;
+    padding: 0 var(--space-8);
+  }
+  .features {
+    grid-column: 1 / -1;
+  }
+  .landing .preview .team,
+  .landing .preview .team:last-child {
+    flex-direction: column;
+    text-align: center;
+    gap: var(--space-2);
+  }
+  /* Full names wrap in half a screen and push one score out of line with the other. */
+  .preview .long {
+    display: none;
+  }
+  .preview .compact {
+    display: inline;
+  }
+  .landing .preview .team h2,
+  .landing .preview .team:last-child h2 {
+    justify-content: center;
   }
   .heroBottom {
     flex-direction: row;
@@ -1186,7 +1546,7 @@ thead th {
   }
 }
 @media (min-width: 910px) {
-  nav {
+  .bar nav {
     position: static;
     height: 100%;
     border: none;
@@ -1194,14 +1554,14 @@ thead th {
     padding: 0;
     gap: clamp(var(--space-4), 2.35vw, var(--space-9));
   }
-  nav button {
+  .bar nav button {
     font-size: var(--font-base);
     flex-direction: row;
     white-space: nowrap;
     gap: var(--space-2);
     font-weight: var(--weight-bold);
   }
-  nav [aria-current]:after {
+  .bar nav [aria-current]:after {
     width: 100%;
     top: auto;
     bottom: 0;
@@ -1212,6 +1572,12 @@ thead th {
   :root {
     --gap: var(--space-6);
     --pad: var(--space-6);
+  }
+  .features {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .adminGrid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
   }
   .teams {
     margin: var(--space-7) 0 var(--space-6);
@@ -1284,11 +1650,17 @@ thead th {
 /* ---------- Hover, only for pointers that can hover ---------- */
 
 @media (hover: hover) {
-  nav button:hover,
+  .bar nav button:hover,
+  .moreScreens button:hover,
+  .feature:hover b,
   .prompt:not([aria-disabled='true']):hover,
   .link:hover {
     color: var(--accent);
   }
+  .feature:hover {
+    border-color: var(--accent);
+  }
+  .secondary:not([aria-disabled='true']):hover,
   .theme:hover,
   .login:hover,
   .switch button:not([aria-pressed='true']):hover,
